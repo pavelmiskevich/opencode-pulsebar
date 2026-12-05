@@ -40,3 +40,15 @@ Restart the TUI (plugin lists load at startup).
 
 Check the open issues — several are scoped and labelled. If you want a different approach, open a
 proposal issue first.
+
+## Issue labels
+
+Every issue carries a colorful set, one from each family:
+
+- `type:` ✨ feature · 🐛 bug · 📚 docs · 🔒 security · 🔧 chore · 🗺️ epic
+- `priority:` low · medium · 🔥 high
+- `size:` S (≤ a few hours) · M (a focused day or two) · L (multi-step)
+- `area:` speed · ui · resilience · packaging · docs
+
+Maintainers add `size:` and `area:` at triage; reporters only need `type:` and `priority:`.
+

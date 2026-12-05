@@ -1,7 +1,7 @@
 ---
 name: Feature idea
 about: A segment, setting, or behavior you wish existed
-labels: enhancement
+labels: ["type: ✨ feature", "priority: low"]
 ---
 
 **The problem this solves**
