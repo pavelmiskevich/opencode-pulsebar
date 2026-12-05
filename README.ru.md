@@ -83,6 +83,19 @@ npm test
 Точка входа плагина — `src/tui.tsx` (экспорт `./tui`); тестируемая логика в `src/lib/`.
 См. [CONTRIBUTING.md](./CONTRIBUTING.md).
 
+## Роадмап
+
+- Калибровка скорости: chars/token по usage, средняя за ход без tool-пауз, состояния живое/осело —
+  [#1](https://github.com/pavelmiskevich/opencode-pulsebar/issues/1)
+- Статистика скорости (avg / p50 / p95) в диалоге по клику —
+  [#2](https://github.com/pavelmiskevich/opencode-pulsebar/issues/2)
+- Отказоустойчивость: guard на сегмент, автоотключение панели, тикеры 250 мс/1 с —
+  [#3](https://github.com/pavelmiskevich/opencode-pulsebar/issues/3)
+- Далее по плану: JSON-конфиг (глобальный + проектный) с валидацией и warning-тостом, свои
+  палитры и исключение сегментов, счётчик запущенных шеллов, мультивыбор слота.
+
+Идеи и PR приветствуются — см. [CONTRIBUTING.md](./CONTRIBUTING.md).
+
 ## Лицензия
 
 [MIT](./LICENSE) © Pavel Miskevich

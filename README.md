@@ -98,6 +98,19 @@ Trade-offs we own: pulsebar is younger and shows fewer exotic segments today —
 on the roadmap (see [issues](https://github.com/pavelmiskevich/opencode-pulsebar/issues)). What you
 get instead is a bar that is always correct for your terminal width and never moves under you.
 
+## Roadmap
+
+- Calibrated token speed: usage-based chars/token, per-turn average without tool pauses,
+  live/settled states — [#1](https://github.com/pavelmiskevich/opencode-pulsebar/issues/1)
+- Speed statistics (avg / p50 / p95) in a click-to-open dialog —
+  [#2](https://github.com/pavelmiskevich/opencode-pulsebar/issues/2)
+- Resilience: per-segment guards, auto-disable, streaming-rate tickers —
+  [#3](https://github.com/pavelmiskevich/opencode-pulsebar/issues/3)
+- Planned next: JSON configuration (global + project) with validation and warning toasts, custom
+  palettes and segment overrides, running shell counter, multi-slot placement.
+
+Ideas and PRs are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md).
+
 ## Development
 
 ```sh
