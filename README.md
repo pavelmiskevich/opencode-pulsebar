@@ -1,0 +1,123 @@
+# opencode-pulsebar
+
+**One adaptive status line for the [OpenCode](https://opencode.ai) TUI.** It reads like a heartbeat —
+model, context, live token speed, uncommitted diff, branch, cost — and reshapes itself to fit any
+terminal width, with zero configuration.
+
+```text
+[GPT-5/codex] ● 📁 my-app ⎇ main ▰▰▰▰▰▰▱▱▱▱▱▱  62% 124k/200k ⚡ ~ 62 t/s +12 −3 124k tok cache  87%      ⏱ 3m 07s $1.23
+```
+
+On a narrow terminal the same session degrades gracefully — the important parts stay, the rest drop:
+
+```text
+[GPT-5/codex] ▰▰▰▰▰▰▱▱  62% ⚡ ~ 62 t/s $1.23
+```
+
+> Read this in Russian: [README.ru.md](./README.ru.md)
+
+## Why it is different
+
+- **One line that fits.** A layout planner measures every candidate segment and packs the line to
+  the pixel. No config, no wrapping, no clipped text — resize the terminal and watch it re-flow.
+- **The line never jumps.** Numeric fields have fixed shapes and shared formatters, so a value
+  ticking from `9` to `100` does not shift everything next to it.
+- **Live token speed.** `⚡ ~ 62 t/s` updates while the model streams; `~` marks a live value;
+  after the turn ends the number fades out smoothly and dims instead of blinking off.
+- **Uncommitted changes without spawning git.** `+12 −3` comes from the host's VCS status —
+  no subprocesses from the TUI, no polling cost beyond one host call per 5 seconds.
+- **Model **variant** and retry state.** Most bars show the model; pulsebar shows `model/variant`
+  (e.g. `/codex`, `/high`) and a visible `● retry` while the provider is retrying.
+- **Colors from your theme.** Everything is pulled from OpenCode v2 theme tokens with fallbacks —
+  any theme, correct contrast, nothing hardcoded.
+- **Tested core.** Formatting, speed estimation and the layout planner are pure modules with unit
+  tests (`node --test`); CI runs typecheck + tests on every push.
+
+## Install
+
+Requires OpenCode ≥ 2.4 (TUI plugin API v2).
+
+```sh
+opencode plugin add opencode-pulsebar@latest
+```
+
+Or add it to your global `cli.json` (TUI-only plugins live there):
+
+```jsonc
+// ~/.config/opencode/cli.json
+{
+  "plugins": ["opencode-pulsebar"]
+}
+```
+
+Restart the OpenCode TUI. That is it — there is nothing to configure.
+
+> Updating: `opencode plugin update opencode-pulsebar` (or `@latest` re-resolve).
+> Removing: `opencode plugin remove opencode-pulsebar` — then reload the TUI.
+> If you are migrating from a hand-copied status line under `~/.config/opencode/plugins/`,
+> delete that folder afterwards so two bars do not stack.
+
+## What the segments mean
+
+| Segment | Meaning |
+| --- | --- |
+| `[GPT-5/codex]` | Model name and active variant (`variant` hidden when default) |
+| `●` / `● retry` | Session running / provider is retrying |
+| `📁 my-app` | Current project folder |
+| `⎇ main` | Git branch |
+| `▰▰▰▰▱▱▱▱ 62%` | Context window usage (green → amber ≥60% → red ≥85%) |
+| `124k/200k` | Used / total context tokens (shown when there is room) |
+| `⚡ ~ 62 t/s` | Live output speed; `~` while streaming, dims when settled |
+| `+12 −3` | Uncommitted changes (additions / deletions) |
+| `124k tok` | Total tokens this session |
+| `cache  87%` | Share of the prompt served from cache |
+| `⏱ 3m 07s` | Session age |
+| `$1.23` | Session cost (reported, or estimated from token prices) |
+
+Full details: [docs/MANUAL.md](./docs/MANUAL.md) · Changelog: [CHANGELOG.md](./CHANGELOG.md)
+
+## How it compares
+
+Honest snapshot (Dec 2026) against the other OpenCode status-line plugins we know of:
+
+| | **pulsebar** | [rashidrazak/opencode-status-line](https://github.com/rashidrazak/opencode-status-line) | [JdAlix/opencode-hud](https://github.com/JdAlix/opencode-hud) | typical minimal bars |
+| --- | --- | --- | --- | --- |
+| One line, auto-fits width | ✅ | ❌ wide, manual | ❌ fixed 2–3 rows | ➖ |
+| Model + **variant** | ✅ | ❌ | ❌ | ❌ |
+| Git branch + folder | ✅ | ❌ | ➖ project only | ❌ |
+| Uncommitted `+N −N` without spawning git | ✅ | ✅ | ❌ | ❌ |
+| Retry visibility | ✅ | ❌ | ❌ | ❌ |
+| Live token speed, jitter-free shape | ✅ | ✅ | ❌ | ✅ |
+| Zero config needed | ✅ | ❌ | ❌ | ✅ |
+| Docs in EN + RU | ✅ | ❌ | ❌ | ❌ |
+| Pure tested core + CI | ✅ | ✅ | ❌ | ❌ |
+| One-command install (`opencode plugin add`) | ✅ | ❌ clone | ❌ clone | ➖ |
+| Segment breadth (todos, shell count, usage limits…) | growing | ✅ widest | ✅ agents panel | ➖ |
+
+Trade-offs we own: pulsebar is younger and shows fewer exotic segments today — the breadth gap is
+on the roadmap (see [issues](https://github.com/pavelmiskevich/opencode-pulsebar/issues)). What you
+get instead is a bar that is always correct for your terminal width and never moves under you.
+
+## Development
+
+```sh
+npm ci
+npm run typecheck   # tsc --noEmit, strict
+npm test            # node --test on the pure modules
+```
+
+The plugin entry is `src/tui.tsx` (exported as `./tui`); everything worth testing lives in
+`src/lib/`. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+
+## Troubleshooting
+
+- **No bar after install** — restart the TUI (plugin lists are read at startup).
+- **Two bars** — an older hand-copied plugin in `~/.config/opencode/plugins/`; delete it.
+- **`$0.00` all the time** — your provider reports no prices; pulsebar falls back to a token×price
+  estimate and shows `$0.00` when the model has no price table (e.g. many local providers).
+- **Diff segment missing** — it appears only when the working tree is dirty, and only inside a git
+  repository.
+
+## License
+
+[MIT](./LICENSE) © Pavel Miskevich

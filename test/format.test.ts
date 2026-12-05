@@ -1,0 +1,76 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { compact, duration, field, fmtRate, meter, money } from "../src/lib/format.ts"
+
+test("compact: plain numbers below 1000", () => {
+  assert.equal(compact(0), "0")
+  assert.equal(compact(-5), "0")
+  assert.equal(compact(Number.NaN), "0")
+  assert.equal(compact(999.4), "999")
+})
+
+test("compact: thousands keep one decimal under 10k, none above", () => {
+  assert.equal(compact(1000), "1.0K")
+  assert.equal(compact(4_200), "4.2K")
+  assert.match(compact(9_950), /^(9\.9K|10\.0K)$/) // float rounding at the boundary
+  assert.equal(compact(10_000), "10K")
+  assert.equal(compact(12_400), "12K")
+  assert.equal(compact(999_999), "1000K")
+})
+
+test("compact: millions", () => {
+  assert.equal(compact(1_000_000), "1.0M")
+  assert.equal(compact(2_100_000), "2.1M")
+})
+
+test("field: pads to fixed width, never truncates", () => {
+  assert.equal(field(5, 3), "  5")
+  assert.equal(field(100, 3), "100")
+  assert.equal(field(1234, 3), "1234")
+  assert.equal(field("87%", 4), " 87%")
+})
+
+test("fmtRate: fixed shape, live mark only for a positive live value", () => {
+  assert.equal(fmtRate(0, false), "   0 t/s")
+  assert.equal(fmtRate(0, true), "   0 t/s")
+  assert.equal(fmtRate(62.4, true), "~ 62 t/s")
+  assert.equal(fmtRate(62.4, false), "  62 t/s")
+  assert.equal(fmtRate(1234, true), "~1234 t/s")
+})
+
+test("fmtRate: every output has the same width while the value fits 3 digits", () => {
+  const widths = new Set([fmtRate(0, false), fmtRate(7, true), fmtRate(99, false), fmtRate(100, true)].map((s) => s.length))
+  assert.equal(widths.size, 1)
+})
+
+test("money: always dollar-shaped", () => {
+  assert.equal(money(0), "$0.00")
+  assert.equal(money(-1), "$0.00")
+  assert.equal(money(0.004), "$0.004")
+  assert.equal(money(1.2), "$1.20")
+  assert.equal(money(1234.5), "$1234.50")
+})
+
+test("duration: precision shrinks as the session grows", () => {
+  assert.equal(duration(0), "0s")
+  assert.equal(duration(45_000), "45s")
+  assert.equal(duration(59_000), "59s")
+  assert.equal(duration(187_000), "3m 07s")
+  assert.equal(duration(3_725_000), "1h 02m")
+  assert.equal(duration(90_060_000), "1d 1h")
+  assert.equal(duration(-1), "0s")
+})
+
+test("duration: padded minutes and seconds keep the width stable", () => {
+  assert.equal(duration(60_000).length, duration(599_000).length)
+})
+
+test("meter: fixed width, rounded fill, clamped bounds", () => {
+  assert.equal(meter(0, 8), "▱▱▱▱▱▱▱▱")
+  assert.equal(meter(100, 8), "▰▰▰▰▰▰▰▰")
+  assert.equal(meter(-10, 8), "▱▱▱▱▱▱▱▱")
+  assert.equal(meter(110, 8), "▰▰▰▰▰▰▰▰")
+  assert.equal(meter(62.5, 8), "▰▰▰▰▰▱▱▱")
+  assert.equal(meter(70, 8), "▰▰▰▰▰▰▱▱")
+  assert.equal(meter(50, 12).length, 12)
+})

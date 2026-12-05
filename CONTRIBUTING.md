@@ -1,0 +1,42 @@
+# Contributing
+
+Thanks for taking the look. Small, focused PRs are ideal.
+
+## Ground rules
+
+- The plugin targets **OpenCode ≥ 2.4** (TUI plugin API v2 from `@opencode/plugin/tui`).
+- Keep the heavy logic in `src/lib/*` as **pure functions** — anything that can be unit-tested
+  should live there, not inside the Solid component.
+- The bar is **one line that always fits**. Any new segment must register with the layout planner
+  (`src/lib/plan.ts`), declare its priority, and come with planner tests.
+- **Never spawn processes** (git, shells) to gather data — use host APIs (`vcs.*`, session data).
+- Colors come from **theme tokens** with fallbacks; no hardcoded hex.
+- Numbers must be **jitter-free**: fixed-width fields, one formatter per segment used for both
+  planning and rendering.
+
+## Workflow
+
+```sh
+npm ci
+npm run typecheck
+npm test
+```
+
+Branch from `main` as `feat/<slug>` or `fix/<slug>`, keep tests passing on Node 22 and 24 (CI
+runs both), and describe user-visible changes in `CHANGELOG.md` under *Unreleased*.
+
+## Testing a change in a live TUI
+
+Point a scratch config at the working tree instead of publishing:
+
+```jsonc
+// ~/.config/opencode/cli.json
+{ "plugins": ["file:///ABSOLUTE/PATH/TO/opencode-pulsebar"] }
+```
+
+Restart the TUI (plugin lists load at startup).
+
+## Ideas worth taking
+
+Check the open issues — several are scoped and labelled. If you want a different approach, open a
+proposal issue first.

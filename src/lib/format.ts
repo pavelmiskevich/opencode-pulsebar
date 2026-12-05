@@ -1,0 +1,57 @@
+/**
+ * Pure text formatting for the pulse bar. Every formatter is used both to
+ * render a segment and to measure its width in the layout planner, so the
+ * two can never disagree (the classic cause of "jumping" status lines).
+ */
+
+const FULL = "▰"
+const EMPTY = "▱"
+
+/** Compact number: 950 → "950", 12_400 → "12.4K", 2_100_000 → "2.1M". */
+export function compact(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0"
+  if (value < 1000) return String(Math.round(value))
+  if (value < 1_000_000) return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0)}K`
+  return `${(value / 1_000_000).toFixed(1)}M`
+}
+
+/** Left-pad to a fixed width so digits changing magnitude do not shift the line. */
+export function field(value: string | number, width: number): string {
+  return String(value).padStart(width)
+}
+
+/**
+ * Speed label with a fixed-shape slot: "~" marks a live value, a space keeps
+ * the width stable when the value settles. Never empty — the segment is always
+ * rendered (even at zero) so the line shape stays constant.
+ */
+export function fmtRate(value: number, streaming: boolean): string {
+  const mark = streaming && value > 0 ? "~" : " "
+  return `${mark}${field(Math.max(0, Math.round(value)), 3)} t/s`
+}
+
+/** Cost label: always money-shaped, "$0.00" for unknown/zero. */
+export function money(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "$0.00"
+  if (value < 0.01) return `$${value.toFixed(3)}`
+  return `$${value.toFixed(2)}`
+}
+
+/** Elapsed time, shrinking precision as it grows: "45s" → "3m 07s" → "2h 05m" → "1d 2h". */
+export function duration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000))
+  const d = Math.floor(total / 86_400)
+  const h = Math.floor((total % 86_400) / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  if (d > 0) return `${d}d ${h}h`
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`
+  if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`
+  return `${s}s`
+}
+
+/** Block meter of fixed width, e.g. meter(62, 8) → "▰▰▰▰▰▱▱▱". */
+export function meter(pct: number, width: number): string {
+  const filled = Math.max(0, Math.min(width, Math.round((pct / 100) * width)))
+  return FULL.repeat(filled) + EMPTY.repeat(width - filled)
+}

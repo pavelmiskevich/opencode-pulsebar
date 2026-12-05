@@ -1,0 +1,59 @@
+{
+  "name": "opencode-pulsebar",
+  "version": "0.1.0",
+  "description": "Adaptive one-line status bar for the OpenCode TUI: model/variant, context meter, live token speed, uncommitted diff, branch and cost — auto-fits any terminal width, zero config.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pavelmiskevich/opencode-pulsebar.git"
+  },
+  "keywords": [
+    "opencode",
+    "opencode-plugin",
+    "tui",
+    "statusline",
+    "status-bar",
+    "statusline-plugin"
+  ],
+  "author": "Pavel Miskevich",
+  "exports": {
+    "./tui": "./src/tui.tsx"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@opencode/plugin": "^2.4.4"
+  },
+  "peerDependencies": {
+    "@opentui/core": "^0.9.0",
+    "@opentui/solid": "^0.9.0",
+    "solid-js": "^1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "@opentui/core": {
+      "optional": true
+    },
+    "@opentui/solid": {
+      "optional": true
+    },
+    "solid-js": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@opentui/core": "^0.9.0",
+    "@opentui/solid": "^0.9.0",
+    "@types/node": "^22.0.0",
+    "solid-js": "^1.9.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
