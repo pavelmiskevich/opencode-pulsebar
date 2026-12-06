@@ -32,3 +32,14 @@ npm run typecheck && npm test
 ```
 
 Both must be clean; results stated honestly in the PR.
+
+## Local-only area (`private/`, gitignored)
+
+The owner keeps a live single-file status line plus handoff notes and config backups under
+`private/` in this working tree. It is ignored on purpose and will not exist in a fresh clone:
+
+- never commit, publish or reference it from `src/`, docs, tests or CI;
+- never rewrite it as part of a public change — it is the owner's working copy;
+- if you need a scratch plugin to try something, make your own throwaway copy outside the repo.
+
+Public code lives in `src/` only. A PR must be complete with `private/` absent.

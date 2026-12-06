@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.log
 .DS_Store
+
+# Local-only working area: the owner's live status line, handoff notes, config
+# backups. Contains personal machine paths — never publish it.
+/private/
