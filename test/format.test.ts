@@ -30,16 +30,34 @@ test("field: pads to fixed width, never truncates", () => {
   assert.equal(field("87%", 4), " 87%")
 })
 
-test("fmtRate: fixed shape, live mark only for a positive live value", () => {
-  assert.equal(fmtRate(0, false), "   0 t/s")
-  assert.equal(fmtRate(0, true), "   0 t/s")
-  assert.equal(fmtRate(62.4, true), "~ 62 t/s")
-  assert.equal(fmtRate(62.4, false), "  62 t/s")
-  assert.equal(fmtRate(1234, true), "~1234 t/s")
+test("fmtRate: a live value carries the tilde, a settled one the check", () => {
+  assert.equal(fmtRate(62.4, "live"), "~ 62 t/s")
+  assert.equal(fmtRate(62.4, "settled"), "✓ 62 t/s")
 })
 
-test("fmtRate: every output has the same width while the value fits 3 digits", () => {
-  const widths = new Set([fmtRate(0, false), fmtRate(7, true), fmtRate(99, false), fmtRate(100, true)].map((s) => s.length))
+test("fmtRate: idle and zero values keep a blank mark", () => {
+  assert.equal(fmtRate(0, "idle"), "   0 t/s")
+  assert.equal(fmtRate(0, "live"), "   0 t/s")
+  assert.equal(fmtRate(0, "settled"), "   0 t/s")
+})
+
+test("fmtRate: one digit is not truncated and four digits are not clipped", () => {
+  assert.equal(fmtRate(7, "live"), "~  7 t/s")
+  assert.equal(fmtRate(1234, "live"), "~1234 t/s")
+})
+
+test("fmtRate: every phase and magnitude keeps the same shape", () => {
+  const widths = new Set(
+    [
+      fmtRate(0, "idle"),
+      fmtRate(0, "live"),
+      fmtRate(7, "live"),
+      fmtRate(7, "settled"),
+      fmtRate(99, "settled"),
+      fmtRate(100, "live"),
+      fmtRate(100, "settled"),
+    ].map((text) => text.length),
+  )
   assert.equal(widths.size, 1)
 })
 

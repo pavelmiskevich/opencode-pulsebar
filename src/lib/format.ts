@@ -3,6 +3,7 @@
  * render a segment and to measure its width in the layout planner, so the
  * two can never disagree (the classic cause of "jumping" status lines).
  */
+import type { RatePhase } from "./rate.ts"
 
 const FULL = "▰"
 const EMPTY = "▱"
@@ -20,14 +21,18 @@ export function field(value: string | number, width: number): string {
   return String(value).padStart(width)
 }
 
+const MARKS: Record<RatePhase, string> = { live: "~", settled: "✓", idle: " " }
+
 /**
- * Speed label with a fixed-shape slot: "~" marks a live value, a space keeps
- * the width stable when the value settles. Never empty — the segment is always
- * rendered (even at zero) so the line shape stays constant.
+ * Speed label with a fixed-shape slot: the mark says which number this is —
+ * "~" an estimate being measured right now, "✓" the average a finished turn
+ * settled on, a blank when nothing is being generated. Never empty: the
+ * segment always renders, so the line shape stays constant.
  */
-export function fmtRate(value: number, streaming: boolean): string {
-  const mark = streaming && value > 0 ? "~" : " "
-  return `${mark}${field(Math.max(0, Math.round(value)), 3)} t/s`
+export function fmtRate(value: number, phase: RatePhase): string {
+  const rounded = Math.max(0, Math.round(value))
+  const mark = rounded > 0 ? MARKS[phase] : " "
+  return `${mark}${field(rounded, 3)} t/s`
 }
 
 /** Cost label: always money-shaped, "$0.00" for unknown/zero. */
