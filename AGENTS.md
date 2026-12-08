@@ -11,6 +11,9 @@ Non-negotiables for this repo; the user-facing docs live in README/MANUAL.
   planner tests. The bar must fit one line at width 0 without crashing.
 - `src/lib/rate.ts` — speed math (sample + EMA + fade). Pure.
 - `src/lib/tokens.ts` — token pool math. Pure.
+- `src/lib/guard.ts` — failure window, panel-shutdown limit, tick pacing. Pure.
+- `src/lib/instance.ts` — hot-reload instance registry (the `globalThis` side lives in `tui.tsx`).
+  Pure.
 
 ## Rules
 
@@ -19,11 +22,14 @@ Non-negotiables for this repo; the user-facing docs live in README/MANUAL.
 3. No subprocesses. Diff and branch come from host APIs (`vcs.*`) only.
 4. Theme tokens with fallback chains only — never hardcode colors.
 5. Segments render from session start with zeros; the shape must not change on first data.
-6. Timers: one 1 s tick today. If a faster tick is added, gate it to streaming and clean it up in
-   `onCleanup`.
-7. Anything guardable should degrade: if a future segment can throw, wrap it and drop just that
-   segment (see issue on per-segment guards).
-8. Pure modules: no `Date.now()` inside `src/lib` (pass values in) — tests must be deterministic.
+6. Timers: one adaptive tick (250 ms streaming / 1 s idle) in a single `createEffect` rebuilt on
+   busy/idle edges; `onCleanup` owns the interval. It stops when the panel is down or retired.
+7. Segments degrade, never crash: host reads go through the `run()` wrapper in the plan memo; a
+   throw hides that segment (shape-preserving fallback), logs its reason once and counts a failure
+   in `guard.ts`; 3 failures in 5 minutes stop the whole panel and release the footer slot.
+8. Hot reload: `Plugin.define` claims the instance via `instance.ts` before claiming the slot, and
+   retires the previous instance synchronously; `STATE_VERSION` changes with the entry shape.
+9. Pure modules: no `Date.now()` inside `src/lib` (pass values in) — tests must be deterministic.
 
 ## Checks before every PR
 
