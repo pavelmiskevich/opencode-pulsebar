@@ -1,4 +1,4 @@
-﻿/** @jsxImportSource @opentui/solid */
+/** @jsxImportSource @opentui/solid */
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import { Plugin } from "@opencode/plugin/tui"
@@ -87,7 +87,7 @@ function Status(props: { ctx: Ctx }) {
     return value ? props.ctx.data.session.get(value) : undefined
   })
 
-  /** Last assistant step with output â€” source of the model label and context usage. */
+  /** Last assistant step with output — source of the model label and context usage. */
   const step = createMemo<Step | undefined>(() => {
     const value = sessionID()
     if (!value) return undefined
@@ -123,7 +123,7 @@ function Status(props: { ctx: Ctx }) {
     if (!current) return undefined
     const name = model()?.name ?? current.modelID
     const short = name.replace(/\s*\(\d+\)\s*$/, "").split(" ").slice(0, 3).join(" ")
-    // The host reports variant "default" always â€” it adds nothing to the label.
+    // The host reports variant "default" always — it adds nothing to the label.
     const variant = current.variant && current.variant !== "default" ? current.variant : undefined
     return variant ? `${short}/${variant}` : short
   })
@@ -233,7 +233,7 @@ function Status(props: { ctx: Ctx }) {
     return { now: stamp, instant, active: false, average, turnEnded: average !== undefined } satisfies RateInput
   }
 
-  /** One sampling step of the speed segment: window â†’ turn â†’ phase. */
+  /** One sampling step of the speed segment: window → turn → phase. */
   const advance = (stamp: number, active: boolean) => {
     const instant = closeWindow(stamp)
     if (active) {
@@ -327,7 +327,7 @@ function Status(props: { ctx: Ctx }) {
 
   const branch = createMemo(() => props.ctx.data.location.vcs.info(location())?.branch?.current)
 
-  // Uncommitted changes as +N âˆ’N, read from the host's VCS status â€” the git
+  // Uncommitted changes as +N −N, read from the host's VCS status — the git
   // binary is never spawned from the TUI.
   const [diff, setDiff] = createSignal<{ add: number; del: number } | null>(null)
   let diffBusy = false
@@ -374,7 +374,7 @@ function Status(props: { ctx: Ctx }) {
       ctxPct: ctxValue.pct,
       ctxPctText: ctxValue.pct === undefined ? compact(ctxValue.used) : `${field(ctxValue.pct, 3)}%`,
       ctxLimitText: ctxValue.limit ? `${compact(ctxValue.used)}/${compact(ctxValue.limit)}` : "",
-      diffText: changes ? `+${compact(changes.add)} âˆ’${compact(changes.del)}` : "",
+      diffText: changes ? `+${compact(changes.add)} −${compact(changes.del)}` : "",
       cachePctText: `${field(totalsValue.cache, 3)}%`,
       tokensText: compact(totalsValue.used),
     }
@@ -419,20 +419,20 @@ function Status(props: { ctx: Ctx }) {
           <text fg={theme().primary}>[{plan().texts.name}]</text>
         </Show>
         <Show when={busy() === "busy"}>
-          <text fg={theme().primary}>â—</text>
+          <text fg={theme().primary}>●</text>
         </Show>
         <Show when={busy() === "retry"}>
-          <text fg={theme().warning}>â— retry</text>
+          <text fg={theme().warning}>● retry</text>
         </Show>
         <Show when={plan().dir && plan().texts.dirName}>
           <text fg={theme().muted}>
-            <span style={{ fg: theme().warning }}>ðŸ“ </span>
+            <span style={{ fg: theme().warning }}>📁 </span>
             {plan().texts.dirName}
           </text>
         </Show>
         <Show when={plan().branch && plan().texts.branchName}>
           <text fg={theme().base}>
-            <span style={{ fg: theme().success }}>âŽ‡ </span>
+            <span style={{ fg: theme().success }}>⎇ </span>
             {plan().texts.branchName}
           </text>
         </Show>
@@ -445,7 +445,7 @@ function Status(props: { ctx: Ctx }) {
           </span>
         </text>
         <text fg={rateColor()}>
-          <span style={{ fg: theme().info }}>âš¡ </span>
+          <span style={{ fg: theme().info }}>⚡ </span>
           {plan().texts.rateShown}
         </text>
         <Show when={plan().diff}>
@@ -456,7 +456,7 @@ function Status(props: { ctx: Ctx }) {
               <text>
                 <span style={{ fg: theme().success }}>+{compact(changes.add)}</span>
                 <span style={{ fg: theme().muted }}> </span>
-                <span style={{ fg: theme().error }}>âˆ’{compact(changes.del)}</span>
+                <span style={{ fg: theme().error }}>−{compact(changes.del)}</span>
               </text>
             )
           })()}
@@ -472,7 +472,7 @@ function Status(props: { ctx: Ctx }) {
         </Show>
         <box flexGrow={1} />
         <Show when={plan().time}>
-          <text fg={theme().muted}>â± {plan().texts.elapsed}</text>
+          <text fg={theme().muted}>⏱ {plan().texts.elapsed}</text>
         </Show>
         <text fg={cost() > 0 ? theme().success : theme().muted}>{plan().texts.spent}</text>
       </box>
