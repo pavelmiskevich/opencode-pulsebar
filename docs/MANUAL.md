@@ -23,6 +23,12 @@ Taken from the last assistant step with output, resolved against the host model 
 shortened (trailing ` (N)` counters stripped, max three words). The variant is appended as
 `/variant` unless it is `default` or absent.
 
+A reasoning depth is a variant id, and it prints as the word the host menu uses instead of the raw
+id: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` become `None`, `Minimal`, `Low`,
+`Medium`, `High`, `Extra high`, `Max` (`GPT-5/xhigh` → `GPT-5/Extra high`). Any other variant — a
+style like `codex` — keeps its id. This matters because OpenCode exposes effort only through the
+variant id: the host model catalog has no display title for variants.
+
 ### `●` / `● retry`
 
 `●` while the session status is `running`. If a `session.status` retry event arrives, the dot turns

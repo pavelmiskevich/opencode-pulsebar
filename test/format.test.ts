@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { compact, duration, field, fmtRate, meter, money } from "../src/lib/format.ts"
+import { compact, duration, effortLabel, field, fmtModel, fmtRate, meter, money } from "../src/lib/format.ts"
 
 test("compact: plain numbers below 1000", () => {
   assert.equal(compact(0), "0")
@@ -91,4 +91,39 @@ test("meter: fixed width, rounded fill, clamped bounds", () => {
   assert.equal(meter(62.5, 8), "▰▰▰▰▰▱▱▱")
   assert.equal(meter(70, 8), "▰▰▰▰▰▰▱▱")
   assert.equal(meter(50, 12).length, 12)
+})
+
+test("effortLabel: every reasoning depth reads like the host menu", () => {
+  assert.equal(effortLabel("none"), "None")
+  assert.equal(effortLabel("minimal"), "Minimal")
+  assert.equal(effortLabel("low"), "Low")
+  assert.equal(effortLabel("medium"), "Medium")
+  assert.equal(effortLabel("high"), "High")
+  assert.equal(effortLabel("xhigh"), "Extra high")
+  assert.equal(effortLabel("max"), "Max")
+})
+
+test("effortLabel: forgiving about case and blanks, silent about the rest", () => {
+  assert.equal(effortLabel("HIGH"), "High")
+  assert.equal(effortLabel("  xhigh  "), "Extra high")
+  assert.equal(effortLabel("default"), undefined) // the host reports it on every step
+  assert.equal(effortLabel(""), undefined)
+  assert.equal(effortLabel("   "), undefined)
+  assert.equal(effortLabel(undefined), undefined)
+  assert.equal(effortLabel("codex"), undefined) // style variants are not reasoning depths
+})
+
+test("fmtModel: reasoning depth replaces the raw variant id", () => {
+  assert.equal(fmtModel("GPT-5", "xhigh"), "GPT-5/Extra high")
+  assert.equal(fmtModel("Claude Sonnet 4.5", "high"), "Claude Sonnet 4.5/High")
+})
+
+test("fmtModel: non-effort variants stay as they were", () => {
+  assert.equal(fmtModel("GPT-5", "codex"), "GPT-5/codex")
+})
+
+test("fmtModel: default, empty and missing variants add nothing", () => {
+  assert.equal(fmtModel("GPT-5", "default"), "GPT-5")
+  assert.equal(fmtModel("GPT-5", ""), "GPT-5")
+  assert.equal(fmtModel("GPT-5", undefined), "GPT-5")
 })

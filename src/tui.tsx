@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import { Plugin } from "@opencode/plugin/tui"
-import { compact, duration, field, fmtRate, meter, money } from "./lib/format.ts"
+import { compact, duration, field, fmtModel, fmtRate, meter, money } from "./lib/format.ts"
 import {
   CHARS_PER_TOKEN,
   INITIAL_RATE,
@@ -124,9 +124,9 @@ function Status(props: { ctx: Ctx }) {
     if (!current) return undefined
     const name = model()?.name ?? current.modelID
     const short = name.replace(/\s*\(\d+\)\s*$/, "").split(" ").slice(0, 3).join(" ")
-    // The host reports variant "default" always — it adds nothing to the label.
-    const variant = current.variant && current.variant !== "default" ? current.variant : undefined
-    return variant ? `${short}/${variant}` : short
+    // A reasoning-depth variant reads as a word ("GPT-5/Extra high"); other
+    // variants keep their id, and the always-present "default" adds nothing.
+    return fmtModel(short, current.variant)
   })
 
   // Every segment renders from the start, zeros included: the line keeps its
