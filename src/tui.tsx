@@ -21,6 +21,7 @@ import {
   type Turn,
 } from "./lib/rate.ts"
 import { planSegments } from "./lib/plan.ts"
+import { pushTurn, statsLines } from "./lib/stats.ts"
 import { cacheHit, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
 
 type Ctx = Plugin.Context
@@ -221,6 +222,9 @@ function Status(props: { ctx: Ctx }) {
     setMeasuring(true)
   }
 
+  /** Turn averages of this session, newest last: the window the dialog reads. */
+  const [turns, setTurns] = createSignal<number[]>([])
+
   /** Turn over: measure its average, excluding every pause spent on tools. */
   const settledInput = (stamp: number, instant: number) => {
     const turn = activeTurn
@@ -230,6 +234,7 @@ function Status(props: { ctx: Ctx }) {
     const average = turnAverage(turn, output, ratio())
     activeTurn = undefined
     setMeasuring(false)
+    if (average !== undefined) setTurns((prev) => pushTurn(prev, average))
     return { now: stamp, instant, active: false, average, turnEnded: average !== undefined } satisfies RateInput
   }
 
@@ -312,6 +317,7 @@ function Status(props: { ctx: Ctx }) {
     windowAt = Date.now()
     wasActive = busyActive()
     setMeasuring(false)
+    setTurns([])
     setRateValue(INITIAL_RATE)
   })
 
@@ -412,6 +418,37 @@ function Status(props: { ctx: Ctx }) {
     return theme().faint
   }
 
+  // ------------------------------------------------------------- statistics
+  const tell = (message: string) => props.ctx.ui.toast.show({ message, variant: "info" })
+
+  /**
+   * The session's speed window in a host dialog. Guarded: a host without the
+   * dialog API, or a dialog that fails, degrades to a toast — the bar itself
+   * keeps rendering.
+   */
+  const openStats = () => {
+    const message = statsLines(turns(), rate()).join("\n")
+    try {
+      void props.ctx.ui.dialog.alert({ title: "Token speed", message }).catch(() => tell(message))
+    } catch {
+      tell(message)
+    }
+  }
+
+  // `/pulsebar` is the keyboard path to the same numbers; clicking the ⚡
+  // segment is the mouse path.
+  props.ctx.keymap.layer(() => ({
+    commands: [
+      {
+        id: "pulsebar.speed",
+        title: "Show token speed statistics",
+        group: "pulsebar",
+        slash: { name: "pulsebar" },
+        run: openStats,
+      },
+    ],
+  }))
+
   return (
     <Show when={session()}>
       <box width="100%" flexShrink={0} flexDirection="row" gap={1} paddingLeft={2} paddingRight={2}>
@@ -444,7 +481,8 @@ function Status(props: { ctx: Ctx }) {
             {plan().limit && plan().texts.ctxLimitText ? ` ${plan().texts.ctxLimitText}` : ""}
           </span>
         </text>
-        <text fg={rateColor()}>
+        {/* Click the speed slot to read the window it comes from. */}
+        <text fg={rateColor()} onMouseUp={openStats}>
           <span style={{ fg: theme().info }}>⚡ </span>
           {plan().texts.rateShown}
         </text>

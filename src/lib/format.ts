@@ -24,6 +24,15 @@ export function field(value: string | number, width: number): string {
 const MARKS: Record<RatePhase, string> = { live: "~", settled: "✓", idle: " " }
 
 /**
+ * The speed phase mark on its own: "~" an estimate being measured now, "✓" the
+ * average a finished turn settled on, a blank when nothing is generating. Zero
+ * never wears a mark — there is no measurement to announce.
+ */
+export function rateMark(value: number, phase: RatePhase): string {
+  return Math.max(0, Math.round(value)) > 0 ? MARKS[phase] : " "
+}
+
+/**
  * Speed label with a fixed-shape slot: the mark says which number this is —
  * "~" an estimate being measured right now, "✓" the average a finished turn
  * settled on, a blank when nothing is being generated. Never empty: the
@@ -31,8 +40,7 @@ const MARKS: Record<RatePhase, string> = { live: "~", settled: "✓", idle: " " 
  */
 export function fmtRate(value: number, phase: RatePhase): string {
   const rounded = Math.max(0, Math.round(value))
-  const mark = rounded > 0 ? MARKS[phase] : " "
-  return `${mark}${field(rounded, 3)} t/s`
+  return `${rateMark(value, phase)}${field(rounded, 3)} t/s`
 }
 
 /** Cost label: always money-shaped, "$0.00" for unknown/zero. */
