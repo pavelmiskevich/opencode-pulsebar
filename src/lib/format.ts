@@ -24,6 +24,15 @@ export function field(value: string | number, width: number): string {
 const MARKS: Record<RatePhase, string> = { live: "~", settled: "✓", idle: " " }
 
 /**
+ * The speed phase mark on its own: "~" an estimate being measured now, "✓" the
+ * average a finished turn settled on, a blank when nothing is generating. Zero
+ * never wears a mark — there is no measurement to announce.
+ */
+export function rateMark(value: number, phase: RatePhase): string {
+  return Math.max(0, Math.round(value)) > 0 ? MARKS[phase] : " "
+}
+
+/**
  * Speed label with a fixed-shape slot: the mark says which number this is —
  * "~" an estimate being measured right now, "✓" the average a finished turn
  * settled on, a blank when nothing is being generated. Never empty: the
@@ -31,8 +40,46 @@ const MARKS: Record<RatePhase, string> = { live: "~", settled: "✓", idle: " " 
  */
 export function fmtRate(value: number, phase: RatePhase): string {
   const rounded = Math.max(0, Math.round(value))
-  const mark = rounded > 0 ? MARKS[phase] : " "
-  return `${mark}${field(rounded, 3)} t/s`
+  return `${rateMark(value, phase)}${field(rounded, 3)} t/s`
+}
+
+/**
+ * Reasoning depths spelled the way the host menu spells them. A variant id is
+ * the only place OpenCode exposes effort (a `Variant` has no display title),
+ * so the known ids read as words and everything else keeps its own name.
+ */
+const EFFORTS: ReadonlyMap<string, string> = new Map([
+  ["none", "None"],
+  ["minimal", "Minimal"],
+  ["low", "Low"],
+  ["medium", "Medium"],
+  ["high", "High"],
+  ["xhigh", "Extra high"],
+  ["max", "Max"],
+])
+
+/** Normalized variant key, or undefined when the variant carries no name at all. */
+function variantKey(variant: string | undefined): string | undefined {
+  const key = variant?.trim().toLowerCase()
+  return key && key !== "default" ? key : undefined
+}
+
+/** Human label for a reasoning-depth variant id; undefined for anything else. */
+export function effortLabel(variant: string | undefined): string | undefined {
+  const key = variantKey(variant)
+  return key ? EFFORTS.get(key) : undefined
+}
+
+/**
+ * Model segment label: `short/Variant`, where a reasoning depth prints as a
+ * word ("GPT-5/Extra high") and any other variant keeps its id ("GPT-5/codex").
+ * The host reports "default" on every step, so it — like a missing variant —
+ * adds nothing.
+ */
+export function fmtModel(short: string, variant: string | undefined): string {
+  const key = variantKey(variant)
+  if (!key) return short
+  return `${short}/${EFFORTS.get(key) ?? variant!.trim()}`
 }
 
 /** Cost label: always money-shaped, "$0.00" for unknown/zero. */

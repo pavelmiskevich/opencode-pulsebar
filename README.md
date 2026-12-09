@@ -27,14 +27,21 @@ On a narrow terminal the same session degrades gracefully — the important part
   measured right now; when the turn ends it settles to **that turn's average** with `✓` — and that
   average ignores the time spent waiting on tools, so a long shell run does not deflate it. Nothing
   is generated — a dim `0`.
+- **Stats one click away.** Click the `⚡` slot — or run `/pulsebar` — and the bar opens a dialog with
+  the session's speed window: the last 20 turn averages as `avg`, `p50` and `p95`, plus a sparkline of
+  the turns. The line stays one line; the numbers are asked for, never shouted.
 - **Uncommitted changes without spawning git.** `+12 −3` comes from the host's VCS status —
   no subprocesses from the TUI, no polling cost beyond one host call per 5 seconds.
 - **Model **variant** and retry state.** Most bars show the model; pulsebar shows `model/variant`
-  (e.g. `/codex`, `/high`) and a visible `● retry` while the provider is retrying.
+  (e.g. `/codex`) and a visible `● retry` while the provider is retrying. Reasoning depth reads as a
+  word — `GPT-5/Extra high`, never a raw `xhigh`.
 - **Colors from your theme.** Everything is pulled from OpenCode v2 theme tokens with fallbacks —
   any theme, correct contrast, nothing hardcoded.
 - **Tested core.** Formatting, speed estimation and the layout planner are pure modules with unit
   tests (`node --test`); CI runs typecheck + tests on every push.
+- **Degrades instead of crashing.** A broken segment hides itself and the line keeps its shape;
+  repeated failures take the bar down gracefully — timers stop, the footer slot is released —
+  instead of dragging the TUI down with it. A hot reload never duplicates the bar.
 
 ## Install
 
@@ -64,20 +71,46 @@ Restart the OpenCode TUI. That is it — there is nothing to configure.
 
 | Segment | Meaning |
 | --- | --- |
-| `[GPT-5/codex]` | Model name and active variant (`variant` hidden when default) |
+| `[GPT-5/codex]` | Model and active variant; reasoning depth reads as a word (`GPT-5/Extra high`), `default` hidden |
 | `●` / `● retry` | Session running / provider is retrying |
 | `📁 my-app` | Current project folder |
 | `⎇ main` | Git branch |
 | `▰▰▰▰▱▱▱▱ 62%` | Context window usage (green → amber ≥60% → red ≥85%) |
 | `124k/200k` | Used / total context tokens (shown when there is room) |
-| `⚡ ~ 62 t/s` | Speed: `~` live estimate while streaming, `✓` the finished turn's average, dim `0` when idle |
+| `⚡ ~ 62 t/s` | Speed: `~` live estimate while streaming, `✓` the finished turn's average, dim `0` when idle — click it for the session's stats |
 | `+12 −3` | Uncommitted changes (additions / deletions) |
 | `124k tok` | Total tokens this session |
 | `cache  87%` | Share of the prompt served from cache |
 | `⏱ 3m 07s` | Session age |
 | `$1.23` | Session cost (reported, or estimated from token prices) |
 
-Full details: [docs/MANUAL.md](./docs/MANUAL.md) · Changelog: [CHANGELOG.md](./CHANGELOG.md)
+Full details: [docs/MANUAL.md](./docs/MANUAL.md) ([RU](./docs/MANUAL.ru.md)) ·
+Changelog: [CHANGELOG.md](./CHANGELOG.md)
+
+## Speed stats on demand
+
+The speed slot is an entry point, not a poster. Click it, or type `/pulsebar`, and the host shows the
+window the number came from — the averages of the last 20 finished turns:
+
+```text
+Token speed
+now   ~  62 t/s
+avg      60 t/s
+p50      58 t/s
+p95      91 t/s
+turns 14 of 20
+▁▃▄▆▃█▂▄▄▃▁▅▅▃
+```
+
+- `now` is the same number the bar shows, with the same `~` / `✓` mark.
+- `avg` is the mean of the window; `p50` and `p95` are nearest-rank percentiles, so they name a turn
+  that really happened instead of inventing a value between two turns.
+- The sparkline is the window itself, oldest on the left, scaled to its own low and high — the shape
+  of the session, not a fixed axis.
+- Nothing measured yet? The dialog says so instead of showing a page of zeros.
+
+The window holds 20 turn averages per session, resets when you switch sessions, and ignores turns
+that produced no output. It costs nothing to keep and never widens the line.
 
 ## How it compares
 
@@ -86,7 +119,7 @@ Honest snapshot (Dec 2026) against the other OpenCode status-line plugins we kno
 | | **pulsebar** | [rashidrazak/opencode-status-line](https://github.com/rashidrazak/opencode-status-line) | [JdAlix/opencode-hud](https://github.com/JdAlix/opencode-hud) | typical minimal bars |
 | --- | --- | --- | --- | --- |
 | One line, auto-fits width | ✅ | ❌ wide, manual | ❌ fixed 2–3 rows | ➖ |
-| Model + **variant** | ✅ | ❌ | ❌ | ❌ |
+| Model + **variant** + reasoning depth | ✅ | ❌ | ❌ | ❌ |
 | Git branch + folder | ✅ | ❌ | ➖ project only | ❌ |
 | Uncommitted `+N −N` without spawning git | ✅ | ✅ | ❌ | ❌ |
 | Retry visibility | ✅ | ❌ | ❌ | ❌ |
@@ -95,6 +128,7 @@ Honest snapshot (Dec 2026) against the other OpenCode status-line plugins we kno
 | Chars-per-token calibrated from usage | ✅ | ✅ | ❌ | ❌ |
 | Calibration per model **and variant** (one session, many models) | ✅ | ❌ one meter per session | ❌ | ❌ |
 | Live / settled / idle in one 8-column slot | ✅ | ➖ two figures side by side | ❌ | ❌ |
+| Speed stats (avg / p50 / p95) | ✅ on click, the line stays as narrow as it was | ✅ inline `avg · mean · p95`, plus a dialog | ❌ | ❌ |
 | Zero config needed | ✅ | ❌ | ❌ | ✅ |
 | Docs in EN + RU | ✅ | ❌ | ❌ | ❌ |
 | Pure tested core + CI | ✅ | ✅ | ❌ | ❌ |
@@ -104,15 +138,14 @@ Honest snapshot (Dec 2026) against the other OpenCode status-line plugins we kno
 Trade-offs we own: pulsebar is younger and shows fewer exotic segments today — the breadth gap is
 on the roadmap (see [issues](https://github.com/pavelmiskevich/opencode-pulsebar/issues)). Their
 speed maths is deeper than ours (per-class ratios, a decode clock built from stream boundaries,
-a dialog over 500 stored samples); ours fits one adaptive line with no configuration. What you get
+`avg · mean · p95` inline plus a dialog over 500 stored samples); ours fits one adaptive line with no
+configuration and opens the same kind of numbers only when you ask. What you get
 from us is a bar that is always correct for your terminal width and never moves under you.
 
 ## Roadmap
 
-- Speed statistics (avg / p50 / p95) in a click-to-open dialog —
-  [#2](https://github.com/pavelmiskevich/opencode-pulsebar/issues/2)
-- Resilience: per-segment guards, auto-disable, streaming-rate tickers —
-  [#3](https://github.com/pavelmiskevich/opencode-pulsebar/issues/3)
+- Resilience — per-segment guards, auto-disable, adaptive tickers — shipped (was
+  [#3](https://github.com/pavelmiskevich/opencode-pulsebar/issues/3))
 - Planned next: JSON configuration (global + project) with validation and warning toasts, custom
   palettes and segment overrides, running shell counter, multi-slot placement.
 
@@ -137,6 +170,8 @@ The plugin entry is `src/tui.tsx` (exported as `./tui`); everything worth testin
   estimate and shows `$0.00` when the model has no price table (e.g. many local providers).
 - **Diff segment missing** — it appears only when the working tree is dirty, and only inside a git
   repository.
+- **Speed stats do not open on click** — the click needs mouse support in your terminal; type
+  `/pulsebar` instead. On a host without the dialog API the same numbers arrive as a toast.
 
 ## License
 

@@ -25,6 +25,11 @@ npm test
 Branch from `main` as `feat/<slug>` or `fix/<slug>`, keep tests passing on Node 22 and 24 (CI
 runs both), and describe user-visible changes in `CHANGELOG.md` under *Unreleased*.
 
+Docs ship in English and Russian: when a user-visible change touches `README.md`,
+`docs/MANUAL.md` or `CHANGELOG.md`, update the English text (the single source of truth) and keep
+the Russian mirrors — `README.ru.md`, `docs/MANUAL.ru.md` — in step with it. The changelog itself is
+kept English-only on purpose: translated changelogs drift, and both READMEs link it directly.
+
 ## Testing a change in a live TUI
 
 Point a scratch config at the working tree instead of publishing:

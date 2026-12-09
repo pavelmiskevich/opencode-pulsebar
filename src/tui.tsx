@@ -2,7 +2,17 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import { Plugin } from "@opencode/plugin/tui"
-import { compact, duration, field, fmtRate, meter, money } from "./lib/format.ts"
+import { compact, duration, field, fmtModel, fmtRate, meter, money } from "./lib/format.ts"
+import {
+  FAILURE_LIMIT,
+  isDown,
+  reasonFor,
+  recordFailure,
+  TICK_IDLE_MS,
+  tickIntervalMs,
+  type Failure,
+} from "./lib/guard.ts"
+import { claimInstance, releaseInstance, type InstanceStore } from "./lib/instance.ts"
 import {
   CHARS_PER_TOKEN,
   INITIAL_RATE,
@@ -20,7 +30,8 @@ import {
   type RateState,
   type Turn,
 } from "./lib/rate.ts"
-import { planSegments } from "./lib/plan.ts"
+import { planSegments, type PlanResult } from "./lib/plan.ts"
+import { pushTurn, statsLines } from "./lib/stats.ts"
 import { cacheHit, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
 
 type Ctx = Plugin.Context
@@ -32,6 +43,28 @@ type Step = {
   variant?: string
   tokens: Tokens
   time: { created: number; completed?: number }
+}
+
+/** Where a live Status publishes its kill switch for the next plugin setup. */
+type Heart = { retire?: () => void }
+
+/** Registry key on globalThis; STATE_VERSION must change with the entry shape. */
+const INSTANCE_KEY = "__opencode_pulsebar__"
+const STATE_VERSION = "pulsebar/1"
+
+/** Shape of the speed segment when its own computation is broken. */
+const IDLE_RATE = fmtRate(0, "idle")
+
+/** Layout for the case where even the planner broke: required segments only. */
+const MIN_LAYOUT: PlanResult = {
+  dir: false,
+  branch: false,
+  diff: false,
+  time: false,
+  tokens: false,
+  cache: false,
+  limit: false,
+  meterWidth: 8,
 }
 
 /**
@@ -54,28 +87,59 @@ function palette(theme: Theme) {
   }
 }
 
-function Status(props: { ctx: Ctx }) {
+function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const theme = () => palette(props.ctx.theme)
   const dims = useTerminalDimensions()
   const location = () => props.ctx.location ?? props.ctx.data.location.default()
 
-  // One-second tick: feeds the speed estimator, the elapsed clock and the
-  // uncommitted-diff refresh.
+  // ------------------------------------------------------------- resilience
+  // A segment whose computation throws is hidden and counted; enough recent
+  // failures take the whole bar down (policy in src/lib/guard.ts). The failure
+  // log is a plain variable, not a signal: the plan memo writes it but never
+  // reads it back, so counting can never feed back into the memo.
+  const [panelDown, setPanelDown] = createSignal(false)
+  const [dead, setDead] = createSignal(false)
+  let guard: Failure[] = []
+  const noteFailure = (name: string, error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error)
+    if (reasonFor(guard, name) === undefined) console.error(`[pulsebar] segment "${name}" failed: ${reason}`)
+    guard = recordFailure(guard, { name, at: Date.now(), reason })
+    if (isDown(guard)) setPanelDown(true)
+  }
+
+  // Adaptive tick: 4 Hz while a turn streams, 1 Hz when idle. The interval is
+  // rebuilt on every busy/idle edge and stops for good when the panel is down
+  // or a hot reload retired this instance.
   const [now, setNow] = createSignal(Date.now())
   let diffAt = 0
   let wasBusy = false
-  const timer = setInterval(() => {
-    const stamp = Date.now()
-    advance(stamp, busy() === "busy" || busy() === "retry")
-    setNow(stamp)
-    // Diff stats: every 5 seconds, plus immediately when a turn finishes.
-    if (stamp - diffAt >= 5_000 || (wasBusy && !busyActive())) {
-      diffAt = stamp
-      void refreshDiff()
+  const tick = () => {
+    try {
+      const stamp = Date.now()
+      const active = busyActive()
+      advance(stamp, active)
+      setNow(stamp)
+      // Diff stats: every 5 seconds, plus immediately when a turn finishes.
+      if (stamp - diffAt >= 5_000 || (wasBusy && !active)) {
+        diffAt = stamp
+        void refreshDiff()
+      }
+      wasBusy = active
+    } catch (error) {
+      noteFailure("tick", error)
     }
-    wasBusy = busyActive()
-  }, 1000)
-  onCleanup(() => clearInterval(timer))
+  }
+  createEffect(() => {
+    if (dead() || panelDown()) return
+    let ms = TICK_IDLE_MS
+    try {
+      ms = tickIntervalMs(busyActive())
+    } catch (error) {
+      noteFailure("status", error)
+    }
+    const timer = setInterval(tick, ms)
+    onCleanup(() => clearInterval(timer))
+  })
 
   const sessionID = createMemo(() => {
     const route = props.ctx.ui.router.current()
@@ -123,9 +187,9 @@ function Status(props: { ctx: Ctx }) {
     if (!current) return undefined
     const name = model()?.name ?? current.modelID
     const short = name.replace(/\s*\(\d+\)\s*$/, "").split(" ").slice(0, 3).join(" ")
-    // The host reports variant "default" always — it adds nothing to the label.
-    const variant = current.variant && current.variant !== "default" ? current.variant : undefined
-    return variant ? `${short}/${variant}` : short
+    // A reasoning-depth variant reads as a word ("GPT-5/Extra high"); other
+    // variants keep their id, and the always-present "default" adds nothing.
+    return fmtModel(short, current.variant)
   })
 
   // Every segment renders from the start, zeros included: the line keeps its
@@ -161,9 +225,13 @@ function Status(props: { ctx: Ctx }) {
   // Host events carry "idle" | "retry" | "busy"; the retry flag is held here.
   const [retryAt, setRetryAt] = createSignal(0)
   const stopStatus = props.ctx.data.on("session.status", (event) => {
-    const value = sessionID()
-    if (!value || event.data.sessionID !== value) return
-    setRetryAt(event.data.status?.type === "retry" ? Date.now() : 0)
+    try {
+      const value = sessionID()
+      if (!value || event.data.sessionID !== value) return
+      setRetryAt(event.data.status?.type === "retry" ? Date.now() : 0)
+    } catch (error) {
+      noteFailure("status", error)
+    }
   })
   onCleanup(() => stopStatus())
 
@@ -221,6 +289,9 @@ function Status(props: { ctx: Ctx }) {
     setMeasuring(true)
   }
 
+  /** Turn averages of this session, newest last: the window the dialog reads. */
+  const [turns, setTurns] = createSignal<number[]>([])
+
   /** Turn over: measure its average, excluding every pause spent on tools. */
   const settledInput = (stamp: number, instant: number) => {
     const turn = activeTurn
@@ -230,6 +301,7 @@ function Status(props: { ctx: Ctx }) {
     const average = turnAverage(turn, output, ratio())
     activeTurn = undefined
     setMeasuring(false)
+    if (average !== undefined) setTurns((prev) => pushTurn(prev, average))
     return { now: stamp, instant, active: false, average, turnEnded: average !== undefined } satisfies RateInput
   }
 
@@ -271,10 +343,14 @@ function Status(props: { ctx: Ctx }) {
   // Turn boundaries: react to the status edge right away, so a turn that ends
   // between two ticks is not rounded up to the next one.
   createEffect(() => {
-    const active = busyActive()
-    if (active === wasActive) return
-    wasActive = active
-    advance(Date.now(), active)
+    try {
+      const active = busyActive()
+      if (active === wasActive) return
+      wasActive = active
+      advance(Date.now(), active)
+    } catch (error) {
+      noteFailure("status", error)
+    }
   })
 
   // Calibration: each completed step compares the characters it streamed with
@@ -290,36 +366,49 @@ function Status(props: { ctx: Ctx }) {
   })
 
   createEffect(() => {
-    const done = completedStep()
-    if (!done) return
-    const id = `${done.id ?? ""}`
-    if (id && id === calibratedStep) return
-    calibratedStep = id
-    const measured = stepChars
-    stepChars = 0
-    const output = done.tokens?.output ?? 0
-    if (observedCharsPerToken(measured, output) === undefined) return
-    const key = modelKey(done.model.providerID, done.model.id, done.model.variant)
-    setCalibration((prev) => calibrateFor(prev, key, measured, output))
+    try {
+      const done = completedStep()
+      if (!done) return
+      const id = `${done.id ?? ""}`
+      if (id && id === calibratedStep) return
+      calibratedStep = id
+      const measured = stepChars
+      stepChars = 0
+      const output = done.tokens?.output ?? 0
+      if (observedCharsPerToken(measured, output) === undefined) return
+      const key = modelKey(done.model.providerID, done.model.id, done.model.variant)
+      setCalibration((prev) => calibrateFor(prev, key, measured, output))
+    } catch (error) {
+      noteFailure("calibration", error)
+    }
   })
 
   // A different session is a different measurement: show zeros, keep learning.
   createEffect(() => {
-    sessionID()
-    activeTurn = undefined
-    chars = 0
-    stepChars = 0
-    windowAt = Date.now()
-    wasActive = busyActive()
-    setMeasuring(false)
-    setRateValue(INITIAL_RATE)
+    try {
+      sessionID()
+      activeTurn = undefined
+      chars = 0
+      stepChars = 0
+      windowAt = Date.now()
+      wasActive = busyActive()
+      setMeasuring(false)
+      setTurns([])
+      setRateValue(INITIAL_RATE)
+    } catch (error) {
+      noteFailure("reset", error)
+    }
   })
 
   const stopDelta = props.ctx.data.on("session.text.delta", (event) => {
-    const value = sessionID()
-    if (!value || event.data.sessionID !== value) return
-    chars += event.data.delta.length
-    stepChars += event.data.delta.length
+    try {
+      const value = sessionID()
+      if (!value || event.data.sessionID !== value) return
+      chars += event.data.delta.length
+      stepChars += event.data.delta.length
+    } catch (error) {
+      noteFailure("delta", error)
+    }
   })
   onCleanup(() => stopDelta())
 
@@ -359,18 +448,28 @@ function Status(props: { ctx: Ctx }) {
   })
 
   // Rendered text is computed once here and reused for both width planning and
-  // drawing, so layout and pixels can never disagree.
+  // drawing, so layout and pixels can never disagree. Every host-backed value
+  // runs behind `run`: a throw hides just that segment — the fallback keeps the
+  // line's shape — and counts toward the panel shutdown.
   const plan = createMemo(() => {
-    const ctxValue = context()
-    const totalsValue = totals()
-    const changes = diff()
+    const run = <T,>(name: string, compute: () => T): T | undefined => {
+      try {
+        return compute()
+      } catch (error) {
+        noteFailure(name, error)
+        return undefined
+      }
+    }
+    const ctxValue = run("context", context) ?? { used: 0, limit: undefined, pct: undefined }
+    const totalsValue = run("totals", totals) ?? { used: 0, cache: 0 }
+    const changes = run("diff", diff) ?? null
     const texts = {
-      name: label() ?? "",
-      dirName: directory(),
-      branchName: branch(),
-      elapsed: duration(now() - (session()?.time.created ?? now())),
-      spent: money(cost()),
-      rateShown: fmtRate(rate().value, rate().phase),
+      name: run("model", () => label() ?? "") ?? "",
+      dirName: run("folder", directory),
+      branchName: run("branch", branch),
+      elapsed: run("elapsed", () => duration(now() - (session()?.time.created ?? now()))) ?? "0s",
+      spent: run("cost", () => money(cost())) ?? "$0.00",
+      rateShown: run("rate", () => fmtRate(rate().value, rate().phase)) ?? IDLE_RATE,
       ctxPct: ctxValue.pct,
       ctxPctText: ctxValue.pct === undefined ? compact(ctxValue.used) : `${field(ctxValue.pct, 3)}%`,
       ctxLimitText: ctxValue.limit ? `${compact(ctxValue.used)}/${compact(ctxValue.limit)}` : "",
@@ -378,22 +477,26 @@ function Status(props: { ctx: Ctx }) {
       cachePctText: `${field(totalsValue.cache, 3)}%`,
       tokensText: compact(totalsValue.used),
     }
-    const layout = planSegments({
-      cols: Math.max(0, dims().width - 4),
-      name: texts.name,
-      status: busy(),
-      ctxPctText: texts.ctxPctText,
-      ctxLimitText: texts.ctxLimitText,
-      rateShown: texts.rateShown,
-      spent: texts.spent,
-      elapsed: texts.elapsed,
-      diffText: texts.diffText,
-      branchName: texts.branchName,
-      dirName: texts.dirName,
-      tokensText: texts.tokensText,
-      cachePctText: texts.cachePctText,
-    })
-    return { ...layout, texts, totals: totalsValue, rate: rate() }
+    const status = run("status", busy)
+    const layout =
+      run("layout", () =>
+        planSegments({
+          cols: Math.max(0, dims().width - 4),
+          name: texts.name,
+          status,
+          ctxPctText: texts.ctxPctText,
+          ctxLimitText: texts.ctxLimitText,
+          rateShown: texts.rateShown,
+          spent: texts.spent,
+          elapsed: texts.elapsed,
+          diffText: texts.diffText,
+          branchName: texts.branchName,
+          dirName: texts.dirName,
+          tokensText: texts.tokensText,
+          cachePctText: texts.cachePctText,
+        }),
+      ) ?? MIN_LAYOUT
+    return { ...layout, texts, totals: totalsValue, rate: rate(), status }
   })
 
   const pctColor = (pct?: number) => {
@@ -412,16 +515,59 @@ function Status(props: { ctx: Ctx }) {
     return theme().faint
   }
 
+  // ------------------------------------------------------------- statistics
+  const tell = (message: string) => props.ctx.ui.toast.show({ message, variant: "info" })
+
+  /**
+   * The session's speed window in a host dialog. Guarded: a host without the
+   * dialog API, or a dialog that fails, degrades to a toast — the bar itself
+   * keeps rendering.
+   */
+  const openStats = () => {
+    const message = statsLines(turns(), rate()).join("\n")
+    try {
+      void props.ctx.ui.dialog.alert({ title: "Token speed", message }).catch(() => tell(message))
+    } catch {
+      tell(message)
+    }
+  }
+
+  // `/pulsebar` is the keyboard path to the same numbers; clicking the ⚡
+  // segment is the mouse path.
+  props.ctx.keymap.layer(() => ({
+    commands: [
+      {
+        id: "pulsebar.speed",
+        title: "Show token speed statistics",
+        group: "pulsebar",
+        slash: { name: "pulsebar" },
+        run: openStats,
+      },
+    ],
+  }))
+
+  // A hot reload retires this instance from the outside (see Plugin.define):
+  // the line unmounts and the tick effect above stops its interval.
+  props.heart.retire = () => setDead(true)
+
+  // Enough recent failures: every reason was logged when it happened; now the
+  // bar stops its timers and hands the footer slot back to the host.
+  createEffect(() => {
+    if (!panelDown()) return
+    console.error(`[pulsebar] disabled after ${FAILURE_LIMIT} segment failures within 5 minutes`)
+    props.onDisabled()
+  })
+
   return (
-    <Show when={session()}>
+    <Show when={!dead() && !panelDown() && session()}>
       <box width="100%" flexShrink={0} flexDirection="row" gap={1} paddingLeft={2} paddingRight={2}>
         <Show when={plan().texts.name}>
           <text fg={theme().primary}>[{plan().texts.name}]</text>
         </Show>
-        <Show when={busy() === "busy"}>
+        <Show when={plan().status === "busy"}>
           <text fg={theme().primary}>●</text>
         </Show>
-        <Show when={busy() === "retry"}>
+        <Show when={plan().status === "retry"}>
           <text fg={theme().warning}>● retry</text>
         </Show>
         <Show when={plan().dir && plan().texts.dirName}>
@@ -444,7 +590,8 @@ function Status(props: { ctx: Ctx }) {
             {plan().limit && plan().texts.ctxLimitText ? ` ${plan().texts.ctxLimitText}` : ""}
           </span>
         </text>
-        <text fg={rateColor()}>
+        {/* Click the speed slot to read the window it comes from. */}
+        <text fg={rateColor()} onMouseUp={openStats}>
           <span style={{ fg: theme().info }}>⚡ </span>
           {plan().texts.rateShown}
         </text>
@@ -483,10 +630,28 @@ function Status(props: { ctx: Ctx }) {
 export default Plugin.define({
   id: "pulsebar",
   setup(context) {
-    const claim = context.ui.slot({
+    // One bar per host process: a hot reload runs this setup again without
+    // unmounting the old bar, so the previous instance is retired (line and
+    // timers) synchronously before this one claims the slot. The registry
+    // lives on globalThis because module state is re-created on every reload.
+    const store = globalThis as unknown as InstanceStore
+    const heart: Heart = {}
+    let claimSlot: (() => void) | undefined
+    let removed = false
+    const remove = () => {
+      if (removed) return
+      removed = true
+      heart.retire?.()
+      claimSlot?.()
+    }
+    const token = claimInstance(store, INSTANCE_KEY, STATE_VERSION, remove)
+    claimSlot = context.ui.slot({
       append: "app",
-      render: () => <Status ctx={context} />,
+      render: () => <Status ctx={context} heart={heart} onDisabled={remove} />,
     })
-    return () => claim()
+    return () => {
+      releaseInstance(store, INSTANCE_KEY, token)
+      remove()
+    }
   },
 })

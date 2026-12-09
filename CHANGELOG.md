@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Russian user documentation is a first-class citizen: `docs/MANUAL.ru.md` joins `README.ru.md`,
+  every user-facing doc cross-links its English counterpart, and the English text is named the
+  source of truth (the changelog stays English-only on purpose — see CONTRIBUTING).
 - Speed segment now reads three ways: `~` while an estimate is being measured, `✓` for the average
   the finished turn settled on, and a dim `0` when nothing is generating. Resuming a turn replaces
   a settled number immediately instead of waiting for it to fade.
@@ -20,7 +23,23 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Unit tests for calibration, turn accounting and the live/settled/idle transitions (54 tests).
+- Resilience: every segment computes behind a guard — a throw hides only that segment (the line
+  keeps its shape with fixed fallbacks) and logs its reason once; 3 segment failures within
+  5 minutes stop all timers and release the footer slot. Hot reload retires the previous instance
+  (line and timers) synchronously before the new one claims the slot, so a reload cannot duplicate
+  the bar.
+- Adaptive tick: 250 ms while a turn streams (4 Hz speed sampling), 1 s when idle; the interval is
+  rebuilt on busy/idle edges instead of one fixed 1 s timer.
+- Reasoning depth in the model segment: a depth variant id reads as a word — `GPT-5/xhigh` renders
+  as `GPT-5/Extra high` (None / Minimal / Low / Medium / High / Extra high / Max). Other variants
+  keep their id (`GPT-5/codex`); `default` still adds nothing.
+- Speed statistics on demand: click the `⚡` slot or run `/pulsebar` to see `avg`, `p50` and `p95`
+  over the last 20 turn averages, with a sparkline of the window. The line itself does not change
+  shape — the numbers are pulled up on request.
+- Unit tests for calibration, turn accounting and the live/settled/idle transitions, for the
+  statistics window and dialog text, for the reasoning-depth labels, for the failure window and
+  shutdown limit and for the hot-reload instance registry, and for source encoding (the suite is
+  now 97 tests).
 
 [Unreleased]: https://github.com/pavelmiskevich/opencode-pulsebar/compare/v0.1.0...HEAD
 
