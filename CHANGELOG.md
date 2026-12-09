@@ -20,7 +20,11 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
-- Unit tests for calibration, turn accounting and the live/settled/idle transitions (54 tests).
+- Speed statistics on demand: click the `⚡` slot or run `/pulsebar` to see `avg`, `p50` and `p95`
+  over the last 20 turn averages, with a sparkline of the window. The line itself does not change
+  shape — the numbers are pulled up on request.
+- Unit tests for calibration, turn accounting and the live/settled/idle transitions, for the
+  statistics window and dialog text, and for source encoding (the suite is now 81 tests).
 
 [Unreleased]: https://github.com/pavelmiskevich/opencode-pulsebar/compare/v0.1.0...HEAD
 

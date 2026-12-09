@@ -75,6 +75,34 @@ How it is measured:
 Reasoning deltas are not counted as characters, so a reasoning-heavy model calibrates a little low;
 the ratio window above keeps that inside sane bounds.
 
+#### Speed statistics
+
+The slot is clickable; `/pulsebar` opens the same thing from the keyboard. The dialog reports the
+window the number came from — the averages of finished turns:
+
+```text
+Token speed
+now   ~  62 t/s
+avg      60 t/s
+p50      58 t/s
+p95      91 t/s
+turns 14 of 20
+▁▃▄▆▃█▂▄▄▃▁▅▅▃
+```
+
+- **Window.** Up to 20 turn averages per session, oldest first. A turn is recorded when it ends and
+  its average is measurable; a turn that produced no output teaches the window nothing, and a value
+  that cannot be a speed (zero, negative, non-finite) is dropped instead of stored.
+- **Percentiles.** Nearest rank (`ceil(p · n)`, 1-based), so `p50` and `p95` name a turn that actually
+  happened rather than a value invented between two turns. With a short window that is deliberately
+  coarse: `p95` of a four-turn window is its fastest turn.
+- **Sparkline.** One block per turn, scaled between the window's own low and high. A flat line means
+  the turns measured alike (or there is only one turn) — not that nothing happened.
+- **Lifetime.** The window lives in the plugin instance: it clears when you switch sessions and is
+  gone when the TUI exits. Nothing is written to disk, and the bar's width is unaffected by all of it.
+- **Failure mode.** If the host has no dialog API, or opening a dialog throws, the same text arrives as
+  a toast; the bar keeps rendering either way.
+
 ### `+12 −3`
 
 Uncommitted changes: the host's `vcs.status()` file statuses, additions and deletions summed.
@@ -124,6 +152,9 @@ fallback chains, so any theme works. Custom palettes are planned (see issues).
   output only becomes accurate after a few steps of that model.
 - The settled average counts whole sampling windows: a tool call that starts inside the second where
   text stopped charges up to ~1 s of waiting to the turn.
+- The statistics window describes one session in the current TUI run: up to 20 turn averages, cleared
+  on session switch, never persisted. Percentiles over so few turns characterise that session, not the
+  model. Clicking the slot needs mouse support in your terminal; `/pulsebar` is the keyboard path.
 - Cost depends on host-reported costs or price tables; local providers without prices show `$0.00`.
 - No configuration yet — segment visibility is decided by width, not by you (config is planned).
 - Settings apply at TUI start: after install/update/remove, restart the TUI.
