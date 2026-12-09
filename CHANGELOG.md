@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- Russian user documentation is a first-class citizen: `docs/MANUAL.ru.md` joins `README.ru.md`,
+  every user-facing doc cross-links its English counterpart, and the English text is named the
+  source of truth (the changelog stays English-only on purpose — see CONTRIBUTING).
 - Speed segment now reads three ways: `~` while an estimate is being measured, `✓` for the average
   the finished turn settled on, and a dim `0` when nothing is generating. Resuming a turn replaces
   a settled number immediately instead of waiting for it to fade.

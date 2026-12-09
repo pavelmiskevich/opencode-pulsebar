@@ -14,6 +14,8 @@
 [GPT-5/codex] ▰▰▰▰▰▰▱▱  62% ⚡ ~ 62 t/s $1.23
 ```
 
+> This page in English: [README.md](./README.md)
+
 ## Чем отличается
 
 - **Одна строка, которая влезает.** Планировщик измеряет каждый сегмент и упаковывает строку
@@ -80,7 +82,8 @@ opencode plugin add opencode-pulsebar@latest
 | `⏱ 3m 07s` | Время жизни сессии |
 | `$1.23` | Стоимость сессии (отчётная или оценка по ценам токенов) |
 
-Подробности: [docs/MANUAL.md](./docs/MANUAL.md) · Изменения: [CHANGELOG.md](./CHANGELOG.md)
+Подробности: [docs/MANUAL.ru.md](./docs/MANUAL.ru.md) · Изменения: [CHANGELOG.md](./CHANGELOG.md)
+(источник истины — английский) · Вклад: [CONTRIBUTING.md](./CONTRIBUTING.md)
 
 ## Статистика скорости по клику
 
@@ -120,8 +123,8 @@ npm test
 
 ## Роадмап
 
-- Отказоустойчивость: guard на сегмент, автоотключение панели, тикеры 250 мс/1 с —
-  [#3](https://github.com/pavelmiskevich/opencode-pulsebar/issues/3)
+- Отказоустойчивость: guard на сегмент, автоотключение панели, адаптивные тикеры 250 мс/1 с —
+  уже в панели (было [#3](https://github.com/pavelmiskevich/opencode-pulsebar/issues/3))
 - Далее по плану: JSON-конфиг (глобальный + проектный) с валидацией и warning-тостом, свои
   палитры и исключение сегментов, счётчик запущенных шеллов, мультивыбор слота.
 
