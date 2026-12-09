@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Speed segment now reads three ways: `~` while an estimate is being measured, `✓` for the average
+  the finished turn settled on, and a dim `0` when nothing is generating. Resuming a turn replaces
+  a settled number immediately instead of waiting for it to fade.
+- Chars-per-token is calibrated from the usage each completed step reports, per model and variant
+  (starts at 4, ignores steps without usage and impossible ratios), so the live number stops
+  guessing for models that tokenize differently.
+- The per-turn average divides output tokens by the time the model actually generated: sampling
+  windows that carried no text — shell commands, edits, permission waits — are left out, so a
+  tool-heavy turn is no longer scored as a slow one.
+
+### Added
+
+- Unit tests for calibration, turn accounting and the live/settled/idle transitions (54 tests).
+
+[Unreleased]: https://github.com/pavelmiskevich/opencode-pulsebar/compare/v0.1.0...HEAD
+
 ## [0.1.0] — 2026-12-05
 
 First public release.

@@ -22,8 +22,11 @@ On a narrow terminal the same session degrades gracefully — the important part
   the pixel. No config, no wrapping, no clipped text — resize the terminal and watch it re-flow.
 - **The line never jumps.** Numeric fields have fixed shapes and shared formatters, so a value
   ticking from `9` to `100` does not shift everything next to it.
-- **Live token speed.** `⚡ ~ 62 t/s` updates while the model streams; `~` marks a live value;
-  after the turn ends the number fades out smoothly and dims instead of blinking off.
+- **Token speed you can believe.** `⚡ ~ 62 t/s` is measured, not guessed: chars-per-token is
+  calibrated per model from the usage each completed step reports. `~` means the number is being
+  measured right now; when the turn ends it settles to **that turn's average** with `✓` — and that
+  average ignores the time spent waiting on tools, so a long shell run does not deflate it. Nothing
+  is generated — a dim `0`.
 - **Uncommitted changes without spawning git.** `+12 −3` comes from the host's VCS status —
   no subprocesses from the TUI, no polling cost beyond one host call per 5 seconds.
 - **Model **variant** and retry state.** Most bars show the model; pulsebar shows `model/variant`
@@ -67,7 +70,7 @@ Restart the OpenCode TUI. That is it — there is nothing to configure.
 | `⎇ main` | Git branch |
 | `▰▰▰▰▱▱▱▱ 62%` | Context window usage (green → amber ≥60% → red ≥85%) |
 | `124k/200k` | Used / total context tokens (shown when there is room) |
-| `⚡ ~ 62 t/s` | Live output speed; `~` while streaming, dims when settled |
+| `⚡ ~ 62 t/s` | Speed: `~` live estimate while streaming, `✓` the finished turn's average, dim `0` when idle |
 | `+12 −3` | Uncommitted changes (additions / deletions) |
 | `124k tok` | Total tokens this session |
 | `cache  87%` | Share of the prompt served from cache |
@@ -88,6 +91,10 @@ Honest snapshot (Dec 2026) against the other OpenCode status-line plugins we kno
 | Uncommitted `+N −N` without spawning git | ✅ | ✅ | ❌ | ❌ |
 | Retry visibility | ✅ | ❌ | ❌ | ❌ |
 | Live token speed, jitter-free shape | ✅ | ✅ | ❌ | ✅ |
+| Per-turn average with tool time excluded | ✅ | ✅ | ❌ | ❌ |
+| Chars-per-token calibrated from usage | ✅ | ✅ | ❌ | ❌ |
+| Calibration per model **and variant** (one session, many models) | ✅ | ❌ one meter per session | ❌ | ❌ |
+| Live / settled / idle in one 8-column slot | ✅ | ➖ two figures side by side | ❌ | ❌ |
 | Zero config needed | ✅ | ❌ | ❌ | ✅ |
 | Docs in EN + RU | ✅ | ❌ | ❌ | ❌ |
 | Pure tested core + CI | ✅ | ✅ | ❌ | ❌ |
@@ -95,13 +102,13 @@ Honest snapshot (Dec 2026) against the other OpenCode status-line plugins we kno
 | Segment breadth (todos, shell count, usage limits…) | growing | ✅ widest | ✅ agents panel | ➖ |
 
 Trade-offs we own: pulsebar is younger and shows fewer exotic segments today — the breadth gap is
-on the roadmap (see [issues](https://github.com/pavelmiskevich/opencode-pulsebar/issues)). What you
-get instead is a bar that is always correct for your terminal width and never moves under you.
+on the roadmap (see [issues](https://github.com/pavelmiskevich/opencode-pulsebar/issues)). Their
+speed maths is deeper than ours (per-class ratios, a decode clock built from stream boundaries,
+a dialog over 500 stored samples); ours fits one adaptive line with no configuration. What you get
+from us is a bar that is always correct for your terminal width and never moves under you.
 
 ## Roadmap
 
-- Calibrated token speed: usage-based chars/token, per-turn average without tool pauses,
-  live/settled states — [#1](https://github.com/pavelmiskevich/opencode-pulsebar/issues/1)
 - Speed statistics (avg / p50 / p95) in a click-to-open dialog —
   [#2](https://github.com/pavelmiskevich/opencode-pulsebar/issues/2)
 - Resilience: per-segment guards, auto-disable, streaming-rate tickers —

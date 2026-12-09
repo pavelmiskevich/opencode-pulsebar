@@ -45,16 +45,35 @@ renders zeros — the line shape never changes.
 
 ### `⚡ ~ 62 t/s`
 
-Output speed: streamed characters are sampled each second, converted at 4 chars/token
-(conservative default; calibration against exact usage stats is planned), smoothed with an
-exponential moving average (40% weight on each sample).
+One fixed slot, three phases. The mark tells you which number you are looking at:
 
-- `~` prefix — the value is live.
-- When the turn ends the value fades by half each second instead of snapping to zero, then renders
-  dimmed at zero.
+| Mark | Phase | The number is | Color |
+| --- | --- | --- | --- |
+| `~` | live | an estimate over the last second, being measured now | base |
+| `✓` | settled | the average of the turn that just finished | muted |
+| (blank) | idle | nothing is generating | faint `0` |
+
+How it is measured:
+
+- **Live.** Characters from `session.text.delta` are sampled every second and converted to tokens
+  at a calibrated ratio, then smoothed with an exponential moving average (40% per sample). A
+  stalled stream fades by half each second instead of snapping to zero.
+- **Calibration.** At every completed step the provider's `tokens.output` is compared with the
+  characters that streamed, per **model and variant**: an exponential moving average (40%), starting
+  at 4 chars/token, ignoring ratios outside `0.5…20` (a step with no usage or no text teaches
+  nothing). Switch models mid-session and each keeps its own coefficient.
+- **Settled average.** `output tokens of the turn / time the model was actually generating`. The
+  turn is the assistant steps after the last user message; sampling windows that carried no text —
+  waiting on a shell command, an edit, a permission prompt — are excluded from the denominator, so
+  a minute-long tool run does not deflate the figure.
+- **Resume.** A new turn replaces the settled number with a live one on the spot; nothing has to
+  time out first.
+- **Back to rest.** The settled number holds for 30 seconds, then fades by half each second and
+  ends as a dim `0`.
 - Fixed field width: the segment is always 8 columns (`~1234 t/s` is the 4-digit exception).
 
-Calibration of chars-per-token and per-turn averages are tracked as open issues.
+Reasoning deltas are not counted as characters, so a reasoning-heavy model calibrates a little low;
+the ratio window above keeps that inside sane bounds.
 
 ### `+12 −3`
 
@@ -86,6 +105,8 @@ price table × session tokens. `$0.00` when neither is available (common with lo
 | What | Every |
 | --- | --- |
 | Clock, speed sample, meter | 1 s tick |
+| Speed phase at a turn boundary | the moment the host reports the session busy/idle |
+| Calibration fold | each completed assistant step |
 | Diff stats (`vcs.status`) | 5 s, plus immediately at turn end |
 | Everything else | host data events |
 
@@ -98,7 +119,11 @@ fallback chains, so any theme works. Custom palettes are planned (see issues).
 
 ## Known limitations
 
-- Speed is character-based until usage-calibrated; multilingual output skews it.
+- Speed calibration needs a step to report usage; a provider that reports none leaves the model at
+  the 4 chars/token default. A live estimate is still characters-per-token based, so multilingual
+  output only becomes accurate after a few steps of that model.
+- The settled average counts whole sampling windows: a tool call that starts inside the second where
+  text stopped charges up to ~1 s of waiting to the turn.
 - Cost depends on host-reported costs or price tables; local providers without prices show `$0.00`.
 - No configuration yet — segment visibility is decided by width, not by you (config is planned).
 - Settings apply at TUI start: after install/update/remove, restart the TUI.
