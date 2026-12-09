@@ -33,7 +33,8 @@ On a narrow terminal the same session degrades gracefully — the important part
 - **Uncommitted changes without spawning git.** `+12 −3` comes from the host's VCS status —
   no subprocesses from the TUI, no polling cost beyond one host call per 5 seconds.
 - **Model **variant** and retry state.** Most bars show the model; pulsebar shows `model/variant`
-  (e.g. `/codex`, `/high`) and a visible `● retry` while the provider is retrying.
+  (e.g. `/codex`) and a visible `● retry` while the provider is retrying. Reasoning depth reads as a
+  word — `GPT-5/Extra high`, never a raw `xhigh`.
 - **Colors from your theme.** Everything is pulled from OpenCode v2 theme tokens with fallbacks —
   any theme, correct contrast, nothing hardcoded.
 - **Tested core.** Formatting, speed estimation and the layout planner are pure modules with unit
@@ -67,7 +68,7 @@ Restart the OpenCode TUI. That is it — there is nothing to configure.
 
 | Segment | Meaning |
 | --- | --- |
-| `[GPT-5/codex]` | Model name and active variant (`variant` hidden when default) |
+| `[GPT-5/codex]` | Model and active variant; reasoning depth reads as a word (`GPT-5/Extra high`), `default` hidden |
 | `●` / `● retry` | Session running / provider is retrying |
 | `📁 my-app` | Current project folder |
 | `⎇ main` | Git branch |
@@ -114,7 +115,7 @@ Honest snapshot (Dec 2026) against the other OpenCode status-line plugins we kno
 | | **pulsebar** | [rashidrazak/opencode-status-line](https://github.com/rashidrazak/opencode-status-line) | [JdAlix/opencode-hud](https://github.com/JdAlix/opencode-hud) | typical minimal bars |
 | --- | --- | --- | --- | --- |
 | One line, auto-fits width | ✅ | ❌ wide, manual | ❌ fixed 2–3 rows | ➖ |
-| Model + **variant** | ✅ | ❌ | ❌ | ❌ |
+| Model + **variant** + reasoning depth | ✅ | ❌ | ❌ | ❌ |
 | Git branch + folder | ✅ | ❌ | ➖ project only | ❌ |
 | Uncommitted `+N −N` without spawning git | ✅ | ✅ | ❌ | ❌ |
 | Retry visibility | ✅ | ❌ | ❌ | ❌ |
