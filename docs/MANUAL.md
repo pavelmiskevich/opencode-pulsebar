@@ -61,7 +61,8 @@ One fixed slot, three phases. The mark tells you which number you are looking at
 
 How it is measured:
 
-- **Live.** Characters from `session.text.delta` are sampled every second and converted to tokens
+- **Live.** Characters from `session.text.delta` are sampled on every tick (four times a second
+  while streaming) and converted to tokens
   at a calibrated ratio, then smoothed with an exponential moving average (40% per sample). A
   stalled stream fades by half each second instead of snapping to zero.
 - **Calibration.** At every completed step the provider's `tokens.output` is compared with the
@@ -138,13 +139,32 @@ price table × session tokens. `$0.00` when neither is available (common with lo
 
 | What | Every |
 | --- | --- |
-| Clock, speed sample, meter | 1 s tick |
+| Clock, speed sample, meter | 250 ms while a turn streams, 1 s idle |
 | Speed phase at a turn boundary | the moment the host reports the session busy/idle |
 | Calibration fold | each completed assistant step |
 | Diff stats (`vcs.status`) | 5 s, plus immediately at turn end |
 | Everything else | host data events |
 
-One timer, cheap memos — the bar is not measurably slower than the footer it sits next to.
+One adaptive timer — fast while the model talks, cheap while it does not — rebuilt on every
+busy/idle edge, never two at a time.
+
+## Reliability
+
+The bar renders inside the host's shared footer slot, where a throwing render endangers the whole
+TUI, not just the plugin. Three layers keep that from happening:
+
+- **Segment guard.** Every value read from the host is computed behind a guard. A segment that
+  throws hides itself and the line keeps its shape with a fixed fallback (`$0.00`, `0s`, a dim
+  `0 t/s`); the first reason is written to the host log once, not per render.
+- **Panel shutdown.** Three segment failures within 5 minutes stop every timer and hand the footer
+  slot back to the host — a segment throwing on every render cannot keep hammering the interface.
+  The shutdown reason goes to the log next to the individual failure reasons.
+- **Hot-reload safety.** If the plugin is set up again without restarting the TUI, the previous
+  instance's line and timers are retired synchronously before the new instance claims the slot, so
+  a reload never duplicates the bar. The registry is keyed by a plugin version, so state from an
+  older shape is dropped rather than inherited.
+
+While everything is healthy this costs nothing: a guard is one try/catch per rendered value.
 
 ## Theming
 
@@ -162,5 +182,7 @@ fallback chains, so any theme works. Custom palettes are planned (see issues).
   on session switch, never persisted. Percentiles over so few turns characterise that session, not the
   model. Clicking the slot needs mouse support in your terminal; `/pulsebar` is the keyboard path.
 - Cost depends on host-reported costs or price tables; local providers without prices show `$0.00`.
+- The panel shutdown is terminal for the running TUI: after 3 failures in 5 minutes the bar stays
+  away until the TUI restarts — no automatic retry, by design.
 - No configuration yet — segment visibility is decided by width, not by you (config is planned).
 - Settings apply at TUI start: after install/update/remove, restart the TUI.

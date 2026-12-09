@@ -39,6 +39,9 @@ On a narrow terminal the same session degrades gracefully — the important part
   any theme, correct contrast, nothing hardcoded.
 - **Tested core.** Formatting, speed estimation and the layout planner are pure modules with unit
   tests (`node --test`); CI runs typecheck + tests on every push.
+- **Degrades instead of crashing.** A broken segment hides itself and the line keeps its shape;
+  repeated failures take the bar down gracefully — timers stop, the footer slot is released —
+  instead of dragging the TUI down with it. A hot reload never duplicates the bar.
 
 ## Install
 
