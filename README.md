@@ -84,7 +84,8 @@ Restart the OpenCode TUI. That is it — there is nothing to configure.
 | `⏱ 3m 07s` | Session age |
 | `$1.23` | Session cost (reported, or estimated from token prices) |
 
-Full details: [docs/MANUAL.md](./docs/MANUAL.md) · Changelog: [CHANGELOG.md](./CHANGELOG.md)
+Full details: [docs/MANUAL.md](./docs/MANUAL.md) ([RU](./docs/MANUAL.ru.md)) ·
+Changelog: [CHANGELOG.md](./CHANGELOG.md)
 
 ## Speed stats on demand
 
@@ -143,8 +144,8 @@ from us is a bar that is always correct for your terminal width and never moves 
 
 ## Roadmap
 
-- Resilience: per-segment guards, auto-disable, streaming-rate tickers —
-  [#3](https://github.com/pavelmiskevich/opencode-pulsebar/issues/3)
+- Resilience — per-segment guards, auto-disable, adaptive tickers — shipped (was
+  [#3](https://github.com/pavelmiskevich/opencode-pulsebar/issues/3))
 - Planned next: JSON configuration (global + project) with validation and warning toasts, custom
   palettes and segment overrides, running shell counter, multi-slot placement.
 

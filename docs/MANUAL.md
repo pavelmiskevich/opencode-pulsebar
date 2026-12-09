@@ -2,6 +2,8 @@
 
 Everything pulsebar renders, where the numbers come from, and when they refresh.
 
+Русская версия: [MANUAL.ru.md](./MANUAL.ru.md)
+
 ## Layout
 
 The bar is a single line. A layout planner (`src/lib/plan.ts`) measures the rendered text of every
