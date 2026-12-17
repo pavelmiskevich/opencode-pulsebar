@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Finishing a turn now keeps its average on screen for 30 seconds and preserves the
+  `/pulsebar` history until the session changes. Turns shorter than 250 ms count too.
+
 ### Changed
 
 - Russian user documentation is a first-class citizen: `docs/MANUAL.ru.md` joins `README.ru.md`,
@@ -38,8 +43,7 @@ All notable changes to this project are documented here. The format follows
   shape — the numbers are pulled up on request.
 - Unit tests for calibration, turn accounting and the live/settled/idle transitions, for the
   statistics window and dialog text, for the reasoning-depth labels, for the failure window and
-  shutdown limit and for the hot-reload instance registry, and for source encoding (the suite is
-  now 97 tests).
+  shutdown limit and for the hot-reload instance registry, and for source encoding.
 
 [Unreleased]: https://github.com/pavelmiskevich/opencode-pulsebar/compare/v0.1.0...HEAD
 

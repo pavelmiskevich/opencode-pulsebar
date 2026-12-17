@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import { Plugin } from "@opencode/plugin/tui"
 import { compact, duration, field, fmtModel, fmtRate, meter, money } from "./lib/format.ts"
@@ -254,7 +254,6 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   let stepChars = 0 // characters since the last calibrated step
   let windowAt = Date.now()
   let activeTurn: Turn | undefined
-  let wasActive = false
   let calibratedStep = ""
 
   /**
@@ -340,18 +339,28 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     return total
   })
 
-  // Turn boundaries: react to the status edge right away, so a turn that ends
-  // between two ticks is not rounded up to the next one.
-  createEffect(() => {
-    try {
-      const active = busyActive()
-      if (active === wasActive) return
-      wasActive = active
-      advance(Date.now(), active)
-    } catch (error) {
-      noteFailure("status", error)
-    }
-  })
+  // Handle both edges together. Only a session change discards history, and
+  // entering an already running session starts a turn before the first tick.
+  createEffect(
+    on([sessionID, busyActive], ([id, active], previous) => {
+      try {
+        const stamp = Date.now()
+        if (!previous || id !== previous[0]) {
+          activeTurn = undefined
+          chars = 0
+          stepChars = 0
+          windowAt = stamp
+          setMeasuring(false)
+          setTurns([])
+          setRateValue(INITIAL_RATE)
+          if (!active) return
+        }
+        advance(stamp, active)
+      } catch (error) {
+        noteFailure("status", error)
+      }
+    }),
+  )
 
   // Calibration: each completed step compares the characters it streamed with
   // the tokens the provider says it produced, per model/variant.
@@ -380,23 +389,6 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
       setCalibration((prev) => calibrateFor(prev, key, measured, output))
     } catch (error) {
       noteFailure("calibration", error)
-    }
-  })
-
-  // A different session is a different measurement: show zeros, keep learning.
-  createEffect(() => {
-    try {
-      sessionID()
-      activeTurn = undefined
-      chars = 0
-      stepChars = 0
-      windowAt = Date.now()
-      wasActive = busyActive()
-      setMeasuring(false)
-      setTurns([])
-      setRateValue(INITIAL_RATE)
-    } catch (error) {
-      noteFailure("reset", error)
     }
   })
 
