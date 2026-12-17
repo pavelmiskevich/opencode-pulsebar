@@ -527,6 +527,8 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // `/pulsebar` is the keyboard path to the same numbers; clicking the ⚡
   // segment is the mouse path.
   props.ctx.keymap.layer(() => ({
+    // Slash completion runs outside the default base input mode.
+    mode: "global",
     commands: [
       {
         id: "pulsebar.speed",

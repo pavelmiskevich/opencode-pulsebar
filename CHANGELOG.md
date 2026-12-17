@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Typing `/pulsebar` now opens speed statistics from the prompt on both the home screen
+  and the session screen.
 - Finishing a turn now keeps its average on screen for 30 seconds and preserves the
   `/pulsebar` history until the session changes. Turns shorter than 250 ms count too.
 
