@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Host read errors during startup and updates now count once per failed read. If the cost
+  is unavailable the bar shows `$0.00`. If the branch is unavailable only its label disappears.
 - Finishing a turn now keeps its average on screen for 30 seconds and preserves the
   `/pulsebar` history until the session changes. Turns shorter than 250 ms count too.
 

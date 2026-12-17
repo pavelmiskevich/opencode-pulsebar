@@ -8,7 +8,6 @@ import {
   isDown,
   reasonFor,
   recordFailure,
-  TICK_IDLE_MS,
   tickIntervalMs,
   type Failure,
 } from "./lib/guard.ts"
@@ -30,7 +29,7 @@ import {
   type RateState,
   type Turn,
 } from "./lib/rate.ts"
-import { planSegments, type PlanResult } from "./lib/plan.ts"
+import { planSegments, type PlanResult, type PlanStatus } from "./lib/plan.ts"
 import { pushTurn, statsLines } from "./lib/stats.ts"
 import { cacheHit, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
 
@@ -42,7 +41,6 @@ type Step = {
   modelID: string
   variant?: string
   tokens: Tokens
-  time: { created: number; completed?: number }
 }
 
 /** Where a live Status publishes its kill switch for the next plugin setup. */
@@ -71,7 +69,7 @@ const MIN_LAYOUT: PlanResult = {
  * Theme palette v2. All colors come from the host theme tokens with fallbacks,
  * so the bar follows any theme and never references colors a theme lacks.
  */
-function palette(theme: Theme) {
+function palette(theme?: Theme) {
   const text = theme?.text
   const feedback = text?.feedback
   const hue = theme?.hue
@@ -88,15 +86,10 @@ function palette(theme: Theme) {
 }
 
 function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
-  const theme = () => palette(props.ctx.theme)
-  const dims = useTerminalDimensions()
-  const location = () => props.ctx.location ?? props.ctx.data.location.default()
-
   // ------------------------------------------------------------- resilience
   // A segment whose computation throws is hidden and counted; enough recent
   // failures take the whole bar down (policy in src/lib/guard.ts). The failure
-  // log is a plain variable, not a signal: the plan memo writes it but never
-  // reads it back, so counting can never feed back into the memo.
+  // log is non-reactive so counting cannot invalidate the failing memo.
   const [panelDown, setPanelDown] = createSignal(false)
   const [dead, setDead] = createSignal(false)
   let guard: Failure[] = []
@@ -106,6 +99,22 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     guard = recordFailure(guard, { name, at: Date.now(), reason })
     if (isDown(guard)) setPanelDown(true)
   }
+  const run = <T,>(name: string, compute: () => T): T | undefined => {
+    try {
+      return compute()
+    } catch (error) {
+      noteFailure(name, error)
+      return undefined
+    }
+  }
+  // Solid evaluates memos eagerly and can update them independently of plan.
+  // Catch at the source so all consumers share one result and one failure.
+  const guarded = <T,>(name: string, compute: () => T) => createMemo(() => run(name, compute))
+  const colors = guarded("theme", () => palette(props.ctx.theme))
+  const theme = () => colors() ?? palette()
+  const dims = run("layout", useTerminalDimensions)
+  const width = guarded("layout", () => dims?.().width)
+  const location = guarded("location", () => props.ctx.location ?? props.ctx.data.location.default())
 
   // Adaptive tick: 4 Hz while a turn streams, 1 Hz when idle. The interval is
   // rebuilt on every busy/idle edge and stops for good when the panel is down
@@ -131,32 +140,29 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   }
   createEffect(() => {
     if (dead() || panelDown()) return
-    let ms = TICK_IDLE_MS
-    try {
-      ms = tickIntervalMs(busyActive())
-    } catch (error) {
-      noteFailure("status", error)
-    }
-    const timer = setInterval(tick, ms)
+    const timer = setInterval(tick, tickIntervalMs(busyActive()))
     onCleanup(() => clearInterval(timer))
   })
 
-  const sessionID = createMemo(() => {
+  const sessionID = guarded("route", () => {
     const route = props.ctx.ui.router.current()
     return route?.type === "session" ? route.sessionID : undefined
   })
 
-  const session = createMemo(() => {
+  const session = guarded("session", () => {
     const value = sessionID()
     return value ? props.ctx.data.session.get(value) : undefined
   })
+  const created = guarded("elapsed", () => session()?.time.created)
+  const tokens = guarded("totals", () => session()?.tokens)
+  const messages = guarded("messages", () => {
+    const value = sessionID()
+    return value ? props.ctx.data.session.message.list(value) : undefined
+  })
 
   /** Last assistant step with output — source of the model label and context usage. */
-  const step = createMemo<Step | undefined>(() => {
-    const value = sessionID()
-    if (!value) return undefined
-    const messages = props.ctx.data.session.message.list(value) ?? []
-    const last = messages.findLast((item) => item.type === "assistant" && (item.tokens?.output ?? 0) > 0)
+  const step = guarded<Step | undefined>("messages", () => {
+    const last = messages()?.findLast((item) => item.type === "assistant" && (item.tokens?.output ?? 0) > 0)
     if (!last || last.type !== "assistant") return undefined
     const tokens = last.tokens
     if (!tokens) return undefined
@@ -170,19 +176,19 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         reasoning: tokens.reasoning,
         cache: { read: tokens.cache.read, write: tokens.cache.write },
       },
-      time: last.time,
     }
   })
 
-  const model = createMemo(() => {
+  const model = guarded("model", () => {
     const current = step()
-    if (!current) return undefined
-    return (props.ctx.data.location.model.list(location()) ?? []).find(
+    const loc = location()
+    if (!current || !loc) return undefined
+    return (props.ctx.data.location.model.list(loc) ?? []).find(
       (item) => item.providerID === current.providerID && (item.modelID === current.modelID || item.id === current.modelID),
     )
   })
 
-  const label = createMemo(() => {
+  const label = guarded("model", () => {
     const current = step()
     if (!current) return undefined
     const name = model()?.name ?? current.modelID
@@ -194,48 +200,48 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
 
   // Every segment renders from the start, zeros included: the line keeps its
   // shape instead of re-flowing when the first measurement arrives.
-  const context = createMemo(() => {
+  const context = guarded("context", () => {
     const current = step()
     const used = current ? sumTokens(current.tokens) : 0
     const limit = model()?.limit?.context
     return { used, limit, pct: limit ? Math.min(100, Math.round((used / limit) * 100)) : undefined }
   })
 
-  const totals = createMemo(() => {
-    const tokens = session()?.tokens ?? ZERO_TOKENS
-    return { used: sumTokens(tokens), cache: cacheHit(tokens) }
+  const totals = guarded("totals", () => {
+    const pool = tokens() ?? ZERO_TOKENS
+    return { used: sumTokens(pool), cache: cacheHit(pool) }
   })
 
-  const cost = createMemo(() => {
+  const cost = guarded("cost", () => {
     const value = sessionID()
     const direct = value ? props.ctx.data.session.cost(value) : 0
     if (direct > 0) return direct
-    const tokens = session()?.tokens
+    const pool = tokens()
     const prices = model()?.cost?.[0]
-    if (!tokens || !prices) return 0
+    if (!pool || !prices) return 0
     return (
-      (tokens.input * prices.input +
-        tokens.output * prices.output +
-        tokens.cache.read * prices.cache.read +
-        tokens.cache.write * prices.cache.write) /
+      (pool.input * prices.input +
+        pool.output * prices.output +
+        pool.cache.read * prices.cache.read +
+        pool.cache.write * prices.cache.write) /
       1_000_000
     )
   })
 
   // Host events carry "idle" | "retry" | "busy"; the retry flag is held here.
   const [retryAt, setRetryAt] = createSignal(0)
-  const stopStatus = props.ctx.data.on("session.status", (event) => {
-    try {
-      const value = sessionID()
-      if (!value || event.data.sessionID !== value) return
-      setRetryAt(event.data.status?.type === "retry" ? Date.now() : 0)
-    } catch (error) {
-      noteFailure("status", error)
-    }
-  })
-  onCleanup(() => stopStatus())
+  const stopStatus = run("status", () =>
+    props.ctx.data.on("session.status", (event) => {
+      run("status", () => {
+        const value = sessionID()
+        if (!value || event.data.sessionID !== value) return
+        setRetryAt(event.data.status?.type === "retry" ? Date.now() : 0)
+      })
+    }),
+  )
+  if (stopStatus) onCleanup(() => run("status", stopStatus))
 
-  const busy = createMemo(() => {
+  const busy = guarded<PlanStatus>("status", () => {
     const value = sessionID()
     if (!value) return undefined
     if (props.ctx.data.session.status(value) !== "running") return "idle"
@@ -296,7 +302,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     const turn = activeTurn
     if (!turn) return { now: stamp, instant, active: false } satisfies RateInput
     // Read the usage of the finished turn before its window is closed.
-    const output = turnOutput()
+    const output = turnOutput() ?? 0
     const average = turnAverage(turn, output, ratio())
     activeTurn = undefined
     setMeasuring(false)
@@ -320,20 +326,19 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
    * the last user message. Anchored on the message list, not on the clock, so
    * a step that was created before we noticed the turn is not lost.
    */
-  const turnOutput = createMemo(() => {
-    const value = sessionID()
-    if (value === undefined || !measuring()) return 0
-    const messages = props.ctx.data.session.message.list(value) ?? []
+  const turnOutput = guarded("messages", () => {
+    if (!measuring()) return 0
+    const list = messages() ?? []
     let from = 0
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].type === "user") {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].type === "user") {
         from = i + 1
         break
       }
     }
     let total = 0
-    for (let i = from; i < messages.length; i++) {
-      const item = messages[i]
+    for (let i = from; i < list.length; i++) {
+      const item = list[i]
       if (item.type === "assistant") total += item.tokens?.output ?? 0
     }
     return total
@@ -364,11 +369,8 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
 
   // Calibration: each completed step compares the characters it streamed with
   // the tokens the provider says it produced, per model/variant.
-  const completedStep = createMemo(() => {
-    const value = sessionID()
-    if (!value) return undefined
-    const messages = props.ctx.data.session.message.list(value) ?? []
-    const last = messages.findLast(
+  const completedStep = guarded("calibration", () => {
+    const last = messages()?.findLast(
       (item) => item.type === "assistant" && (item.tokens?.output ?? 0) > 0 && !!item.time?.completed,
     )
     return last && last.type === "assistant" ? last : undefined
@@ -392,28 +394,33 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     }
   })
 
-  const stopDelta = props.ctx.data.on("session.text.delta", (event) => {
-    try {
-      const value = sessionID()
-      if (!value || event.data.sessionID !== value) return
-      chars += event.data.delta.length
-      stepChars += event.data.delta.length
-    } catch (error) {
-      noteFailure("delta", error)
-    }
-  })
-  onCleanup(() => stopDelta())
+  const stopDelta = run("delta", () =>
+    props.ctx.data.on("session.text.delta", (event) => {
+      run("delta", () => {
+        const value = sessionID()
+        if (!value || event.data.sessionID !== value) return
+        const length = event.data.delta.length
+        chars += length
+        stepChars += length
+      })
+    }),
+  )
+  if (stopDelta) onCleanup(() => run("delta", stopDelta))
 
   const rate = createMemo(() => rateValue())
 
-  const branch = createMemo(() => props.ctx.data.location.vcs.info(location())?.branch?.current)
+  const branch = guarded("branch", () => {
+    const loc = location()
+    return loc ? props.ctx.data.location.vcs.info(loc)?.branch?.current : undefined
+  })
+  const directoryPath = guarded("folder", () => location()?.directory)
 
   // Uncommitted changes as +N −N, read from the host's VCS status — the git
   // binary is never spawned from the TUI.
   const [diff, setDiff] = createSignal<{ add: number; del: number } | null>(null)
   let diffBusy = false
   const refreshDiff = async () => {
-    const dir = location()?.directory
+    const dir = directoryPath()
     if (!dir || diffBusy) return
     diffBusy = true
     try {
@@ -425,15 +432,16 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         del += file.deletions
       }
       setDiff(add + del > 0 ? { add, del } : null)
-    } catch {
+    } catch (error) {
       setDiff(null)
+      noteFailure("diff", error)
     } finally {
       diffBusy = false
     }
   }
 
-  const directory = createMemo(() => {
-    const value = location()?.directory
+  const directory = guarded("folder", () => {
+    const value = directoryPath()
     if (!value) return undefined
     const parts = value.split(/[\\/]/).filter(Boolean)
     return parts[parts.length - 1]
@@ -444,23 +452,16 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // runs behind `run`: a throw hides just that segment — the fallback keeps the
   // line's shape — and counts toward the panel shutdown.
   const plan = createMemo(() => {
-    const run = <T,>(name: string, compute: () => T): T | undefined => {
-      try {
-        return compute()
-      } catch (error) {
-        noteFailure(name, error)
-        return undefined
-      }
-    }
-    const ctxValue = run("context", context) ?? { used: 0, limit: undefined, pct: undefined }
-    const totalsValue = run("totals", totals) ?? { used: 0, cache: 0 }
-    const changes = run("diff", diff) ?? null
+    const ctxValue = context() ?? { used: 0, limit: undefined, pct: undefined }
+    const totalsValue = totals() ?? { used: 0, cache: 0 }
+    const changes = diff()
+    const amount = cost() ?? 0
     const texts = {
-      name: run("model", () => label() ?? "") ?? "",
-      dirName: run("folder", directory),
-      branchName: run("branch", branch),
-      elapsed: run("elapsed", () => duration(now() - (session()?.time.created ?? now()))) ?? "0s",
-      spent: run("cost", () => money(cost())) ?? "$0.00",
+      name: label() ?? "",
+      dirName: directory(),
+      branchName: branch(),
+      elapsed: run("elapsed", () => duration(now() - (created() ?? now()))) ?? "0s",
+      spent: run("cost", () => money(amount)) ?? "$0.00",
       rateShown: run("rate", () => fmtRate(rate().value, rate().phase)) ?? IDLE_RATE,
       ctxPct: ctxValue.pct,
       ctxPctText: ctxValue.pct === undefined ? compact(ctxValue.used) : `${field(ctxValue.pct, 3)}%`,
@@ -469,11 +470,11 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
       cachePctText: `${field(totalsValue.cache, 3)}%`,
       tokensText: compact(totalsValue.used),
     }
-    const status = run("status", busy)
+    const status = busy()
     const layout =
       run("layout", () =>
         planSegments({
-          cols: Math.max(0, dims().width - 4),
+          cols: Math.max(0, (width() ?? 0) - 4),
           name: texts.name,
           status,
           ctxPctText: texts.ctxPctText,
@@ -488,7 +489,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
           cachePctText: texts.cachePctText,
         }),
       ) ?? MIN_LAYOUT
-    return { ...layout, texts, totals: totalsValue, rate: rate(), status }
+    return { ...layout, texts, totals: totalsValue, rate: rate(), status, hasCost: amount > 0 }
   })
 
   const pctColor = (pct?: number) => {
@@ -508,7 +509,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   }
 
   // ------------------------------------------------------------- statistics
-  const tell = (message: string) => props.ctx.ui.toast.show({ message, variant: "info" })
+  const tell = (message: string) => run("toast", () => props.ctx.ui.toast.show({ message, variant: "info" }))
 
   /**
    * The session's speed window in a host dialog. Guarded: a host without the
@@ -526,17 +527,19 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
 
   // `/pulsebar` is the keyboard path to the same numbers; clicking the ⚡
   // segment is the mouse path.
-  props.ctx.keymap.layer(() => ({
-    commands: [
-      {
-        id: "pulsebar.speed",
-        title: "Show token speed statistics",
-        group: "pulsebar",
-        slash: { name: "pulsebar" },
-        run: openStats,
-      },
-    ],
-  }))
+  run("keymap", () =>
+    props.ctx.keymap.layer(() => ({
+      commands: [
+        {
+          id: "pulsebar.speed",
+          title: "Show token speed statistics",
+          group: "pulsebar",
+          slash: { name: "pulsebar" },
+          run: openStats,
+        },
+      ],
+    })),
+  )
 
   // A hot reload retires this instance from the outside (see Plugin.define):
   // the line unmounts and the tick effect above stops its interval.
@@ -551,7 +554,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   })
 
   return (
-    <Show when={!dead() && !panelDown() && session()}>
+    <Show when={!dead() && !panelDown() && sessionID()}>
       <box width="100%" flexShrink={0} flexDirection="row" gap={1} paddingLeft={2} paddingRight={2}>
         <Show when={plan().texts.name}>
           <text fg={theme().primary}>[{plan().texts.name}]</text>
@@ -613,7 +616,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         <Show when={plan().time}>
           <text fg={theme().muted}>⏱ {plan().texts.elapsed}</text>
         </Show>
-        <text fg={cost() > 0 ? theme().success : theme().muted}>{plan().texts.spent}</text>
+        <text fg={plan().hasCost ? theme().success : theme().muted}>{plan().texts.spent}</text>
       </box>
     </Show>
   )
@@ -641,6 +644,8 @@ export default Plugin.define({
       append: "app",
       render: () => <Status ctx={context} heart={heart} onDisabled={remove} />,
     })
+    // A synchronous render can reach the failure limit before slot() returns.
+    if (removed) claimSlot()
     return () => {
       releaseInstance(store, INSTANCE_KEY, token)
       remove()
