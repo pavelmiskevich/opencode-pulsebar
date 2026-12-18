@@ -1,3 +1,4 @@
+import { strict as assert } from "node:assert"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import type { TestContext } from "node:test"
@@ -36,7 +37,7 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
   const [status, setStatus] = solid.createSignal("idle")
   const [messages, setMessages] = solid.createSignal<unknown[]>([])
   let delta: (event: { data: { sessionID: string; delta: string } }) => void
-  let openStats: () => void
+  let openStats: (() => void) | undefined
   let dialog = ""
   const theme = read("theme", () => ({}))
   const directory = read("folder", () => "/project")
@@ -64,8 +65,10 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
       },
     },
     keymap: {
-      layer: (layer: () => { commands: { slash: { name: string }; run: () => void }[] }) => {
-        openStats = layer().commands.find((cmd) => cmd.slash.name === "pulsebar")!.run
+      layer: (layer: () => { mode?: string; commands: { slash: { name: string }; run: () => void }[] }) => {
+        const { mode, commands } = layer()
+        // The prompt cannot discover commands restricted to the default base mode.
+        if (mode === "global") openStats = commands.find((cmd) => cmd.slash.name === "pulsebar")?.run
       },
     },
     get theme() {
@@ -140,6 +143,7 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
       setStatus("idle")
     },
     stats() {
+      assert.ok(openStats, "/pulsebar must be reachable from the prompt")
       dialog = ""
       openStats()
       return dialog

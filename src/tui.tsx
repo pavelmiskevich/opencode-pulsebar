@@ -529,6 +529,8 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // segment is the mouse path.
   run("keymap", () =>
     props.ctx.keymap.layer(() => ({
+      // Slash completion runs outside the default base input mode.
+      mode: "global",
       commands: [
         {
           id: "pulsebar.speed",
