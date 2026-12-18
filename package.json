@@ -18,6 +18,8 @@
   ],
   "author": "Pavel Miskevich",
   "exports": {
+    ".": "./src/index.ts",
+    "./server": "./src/index.ts",
     "./tui": "./src/tui.tsx"
   },
   "files": [
