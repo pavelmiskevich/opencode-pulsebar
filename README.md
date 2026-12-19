@@ -159,8 +159,10 @@ npm run typecheck   # tsc --noEmit, strict
 npm test            # node --test on the pure modules
 ```
 
-The plugin entry is `src/tui.tsx` (exported as `./tui`); everything worth testing lives in
-`src/lib/`. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+The plugin entry is `src/tui.tsx` (exported as `./tui`); the package also carries a root
+export `"."` (`src/index.ts`, an intentional no-op) because the host only initializes
+packages that declare one. Everything worth testing lives in `src/lib/`.
+See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## Troubleshooting
 
