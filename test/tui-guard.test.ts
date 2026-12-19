@@ -73,6 +73,36 @@ test("rejected diff requests use the same failure window", async (t) => {
   assert.match(bar.errors[0], /diff unavailable/)
 })
 
+test("an empty VCS answer and a missing repository are routine", async (t) => {
+  const bar = mount(t)
+  t.mock.timers.tick(5_000)
+  await Promise.resolve()
+  assert.ok((bar.reads.get("diff") ?? 0) > 0) // status was fetched and came back clean
+  assert.equal(bar.errors.length, 0)
+  bar.noRepo()
+  const fetched = bar.reads.get("diff") ?? 0
+  t.mock.timers.tick(5_000)
+  await Promise.resolve()
+  assert.equal(bar.reads.get("diff"), fetched) // no path means no request at all
+  assert.equal(bar.errors.length, 0) // and no failure to count
+  assert.equal(bar.released(), 0)
+})
+
+test("a path read failure during a diff refresh counts once and never rejects", async (t) => {
+  const bar = mount(t)
+  t.mock.timers.tick(5_000)
+  await Promise.resolve()
+  bar.fail(["folder"])
+  t.mock.timers.tick(5_000)
+  await Promise.resolve()
+  t.mock.timers.tick(5_000)
+  await Promise.resolve()
+  assert.equal(bar.errors.length, 1) // the reason is logged once, not per refresh
+  assert.match(bar.errors[0], /folder unavailable/)
+  assert.equal(bar.released(), 0)
+  assert.equal(bar.cleared(), 0)
+})
+
 test("shutdown during synchronous slot registration still releases the slot", (t) => {
   const bar = mount(t, "messages", "cost", "branch")
   assert.equal(bar.released(), 1)

@@ -420,8 +420,14 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const [diff, setDiff] = createSignal<{ add: number; del: number } | null>(null)
   let diffBusy = false
   const refreshDiff = async () => {
+    if (diffBusy) return
     const dir = directoryPath()
-    if (!dir || diffBusy) return
+    if (!dir) {
+      // No repository, or the path read failed (already counted by `run`):
+      // there is nothing to show, so a stale +N −N must not linger on the bar.
+      setDiff(null)
+      return
+    }
     diffBusy = true
     try {
       const files = (await props.ctx.client.vcs.status({ location: { directory: dir } }))?.data ?? []

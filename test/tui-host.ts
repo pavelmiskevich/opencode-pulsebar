@@ -40,7 +40,8 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
   let openStats: (() => void) | undefined
   let dialog = ""
   const theme = read("theme", () => ({}))
-  const directory = read("folder", () => "/project")
+  const [dirPath, setDirPath] = solid.createSignal("/project" as string | undefined)
+  const directory = read("folder", () => dirPath())
   const location = read("location", () => ({
     get directory() {
       return directory()
@@ -121,6 +122,9 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
     released: () => released,
     cleared: () => cleared.mock.callCount(),
     switchTo,
+    noRepo() {
+      setDirPath(undefined)
+    },
     start() {
       setMessages([{ type: "user" }])
       setStatus("running")
