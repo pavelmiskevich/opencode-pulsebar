@@ -142,6 +142,7 @@ test("displayWidth: emoji and wide glyphs cost the cells the host renderer gives
   assert.equal(displayWidth("é"), 1)
   assert.equal(displayWidth("ф"), 1)
   assert.equal(displayWidth("漢字"), 4)
+  assert.equal(displayWidth("项目"), 4) // the branch name from issue #15: 2 characters, 4 columns
   assert.equal(displayWidth("ｆｕｌｌ"), 8)
 })
 
