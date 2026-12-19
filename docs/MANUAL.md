@@ -122,6 +122,41 @@ the tree is dirty. `+` green, `−` red.
 
 Total tokens for the session (all pools), compacted: `950`, `12K`, `1.2M`.
 
+#### Token usage statistics
+
+The segment is clickable; `/tokens` opens the same dialog from the keyboard. It reports the last
+request, this session and three fixed periods over a durable day-by-day ledger:
+
+```text
+Token usage
+request  in 8.2K  out 1.4K  reas 900   cache 44K    $0.04
+session  in 61K   out 12K   reas 3.0K  cache 541K   $1.83
+today    1.2M tok  $3.41
+week     8.4M tok  $21.10
+month    10.2M tok  $24.50
+         ▁▄▂▇█▇▅▇▆▇
+```
+
+- **Rows.** `request` sums the assistant steps after the last user message — computed live from the
+  message list, never stored; it reads `—` while the session has no assistant step. `session` shows
+  the host's session totals (tokens and reported cost). `today`, `week` and `month` sum the ledger's
+  buckets of the last 1, 7 and 30 local days.
+- **Ledger.** One bucket per local day — input, output, reasoning, cache read/write and cost — folded
+  in at every turn settle from the steps that completed. It lives in the host's plugin storage, so it
+  is durable across TUI restarts and shared by every running TUI. It starts counting at install:
+  usage from before that is simply not in it.
+- **No double counting.** The ledger remembers, per session, the last message id it recorded and
+  skips everything up to it. Two TUIs watching the same session, a settle that runs twice, a restart
+  mid-session — each step is folded in exactly once.
+- **Retention.** Buckets older than 92 local days are dropped as new ones are written.
+- **Sparkline.** The last ten non-empty days, oldest on the left, scaled between the window's own low
+  and high; the row is omitted while the ledger has no usage at all.
+- **Scope.** One ledger for the whole plugin: every session it sees counts, whatever the project or
+  the TUI.
+- **Failure mode.** A host without plugin storage (or a store that throws) leaves the panel alive and
+  the periods read zeros; a broken read still opens the dialog, with zero-shaped rows. As with
+  `/pulsebar`, a host without the dialog API gets the same text as a toast.
+
 ### `cache  87%`
 
 `cache.read / (input + cache.read + cache.write)` of session tokens — the share of the prompt that
@@ -144,6 +179,7 @@ price table × session tokens. `$0.00` when neither is available (common with lo
 | Clock, speed sample, meter | 250 ms while a turn streams, 1 s idle |
 | Speed phase at a turn boundary | the moment the host reports the session busy/idle |
 | Calibration fold | each completed assistant step |
+| Usage ledger fold | each turn settle, from the steps that completed |
 | Diff stats (`vcs.status`) | 5 s, plus immediately at turn end |
 | Everything else | host data events |
 
@@ -184,6 +220,10 @@ fallback chains, so any theme works. Custom palettes are planned (see issues).
   on session switch, never persisted. Percentiles over so few turns characterise that session, not the
   model. Clicking the slot needs mouse support in your terminal; `/pulsebar` is the keyboard path.
 - Cost depends on host-reported costs or price tables; local providers without prices show `$0.00`.
+- The usage ledger only knows the plugin's own lifetime: it counts from install, covers every session
+  the plugin has seen (across projects and TUIs), and keeps just the last 92 local days. Older usage
+  and anything from before the install is not in it. Clicking the token count needs mouse support;
+  `/tokens` is the keyboard path.
 - The panel shutdown is terminal for the running TUI: after 3 failures in 5 minutes the bar stays
   away until the TUI restarts — no automatic retry, by design.
 - No configuration yet — segment visibility is decided by width, not by you (config is planned).
