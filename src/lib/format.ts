@@ -107,3 +107,67 @@ export function meter(pct: number, width: number): string {
   const filled = Math.max(0, Math.min(width, Math.round((pct / 100) * width)))
   return FULL.repeat(filled) + EMPTY.repeat(width - filled)
 }
+
+/** Segment prefixes: tui.tsx renders them and the planner pays for them. One
+ *  constant each, so the two sides can never drift apart (#27). */
+export const ICON_DIR = "📁"
+export const ICON_BRANCH = "⎇"
+export const ICON_RATE = "⚡"
+export const ICON_TIME = "⏱"
+
+/** Combining marks, format characters and selectors: they ride along. */
+const INVISIBLE = /[\p{M}\p{Cf}\p{Cc}\u200B-\u200F\uFE00-\uFE0F\uFEFF]/u
+
+/** Emoji take two cells in the host's text measurement — ⚡ and ⏱ included,
+ *  even though they are single code units and default to text art. */
+const EMOJI = /\p{Extended_Pictographic}/u
+
+/** East Asian Wide/Fullwidth blocks and the private-use area (powerline
+ *  glyphs may render wide); each entry is an inclusive code-point range. */
+const WIDE: ReadonlyArray<readonly [number, number]> = [
+  [0x1100, 0x115f], // Hangul Jamo
+  [0x2e80, 0x303e], // CJK radicals … punctuation
+  [0x3041, 0x33ff], // kana … compatibility
+  [0x3400, 0x4dbf], // CJK extension A
+  [0x4e00, 0x9fff], // CJK unified
+  [0xa000, 0xa4cf], // Yi
+  [0xa960, 0xa97f], // Hangul Jamo extended A
+  [0xac00, 0xd7a3], // Hangul syllables
+  [0xf900, 0xfaff], // CJK compatibility ideographs
+  [0xe000, 0xf8ff], // private use
+  [0xfe10, 0xfe19], // vertical forms
+  [0xfe30, 0xfe6f], // compatibility forms
+  [0xff00, 0xff60], // fullwidth forms
+  [0xffe0, 0xffe6], // fullwidth signs
+  [0x17000, 0x18aff], // Tangut
+  [0x1b170, 0x1b2ff], // Nushu
+  [0x20000, 0x2fffd], // CJK extension B and beyond
+  [0x30000, 0x3fffd],
+]
+
+/**
+ * Columns a string occupies in the terminal, measured the way the host's
+ * renderer measures it (`bun.stringWidth` / the `string-width` package):
+ * `.length` lies — `⚡` is one code unit but two columns, which is how the
+ * bar wrapped to a second line (#27). Counted per code point, so a complex
+ * emoji sequence costs one cell pair per character it is made of: that can
+ * over-estimate a glyph the renderer draws in two columns, never under-
+ * estimate it — a line planned with this function never wraps.
+ */
+export function displayWidth(text: string): number {
+  let width = 0
+  for (const char of text) {
+    if (INVISIBLE.test(char)) continue
+    if (EMOJI.test(char)) {
+      width += 2
+      continue
+    }
+    const cp = char.codePointAt(0) ?? 0
+    if (WIDE.some(([lo, hi]) => cp >= lo && cp <= hi)) {
+      width += 2
+      continue
+    }
+    width += 1
+  }
+  return width
+}
