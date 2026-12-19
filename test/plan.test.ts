@@ -124,3 +124,45 @@ test("no layout outgrows its columns: the one-line invariant for default data", 
     assert.ok(lineWidth(input(), plan) <= cols, `cols=${cols} planned ${lineWidth(input(), plan)} would wrap`)
   }
 })
+
+// Issue #15: at a 50-column terminal (46 after padding) the planner kept the
+// elapsed-time segment although the rendered line — icons, prefixes and flex
+// gaps included — needed more columns. Acceptance: plan with rendered column
+// widths, and boundary tests for optional segments entering exactly when
+// their columns enter, with wide glyphs and meter growth 8→12 included.
+
+test("regression #15: the issue's exact input drops time at 46 columns", () => {
+  const tight = input({ cols: 46, diffText: "", branchName: undefined, dirName: undefined })
+  const plan = planSegments(tight)
+  assert.equal(plan.time, false)
+  assert.equal(plan.tokens, false)
+  assert.equal(plan.cache, false)
+  assert.equal(plan.limit, false)
+  assert.equal(plan.meterWidth, 12, "the freed columns go into the meter, 8 → 12")
+  assert.ok(lineWidth(tight, plan) <= 46, `planned ${lineWidth(tight, plan)} exceeds 46`)
+})
+
+test("#15 boundary: time enters exactly at the width its rendered line needs", () => {
+  const probe = input({ diffText: "", branchName: undefined, dirName: undefined })
+  let first = -1
+  for (let cols = 0; cols <= 160; cols++) {
+    if (planSegments({ ...probe, cols }).time) {
+      first = cols
+      break
+    }
+  }
+  assert.notEqual(first, -1, "time must come back at some width")
+  assert.equal(planSegments({ ...probe, cols: first - 1 }).time, false, `${first - 1} is one column short`)
+  const plan = planSegments({ ...probe, cols: first })
+  assert.equal(plan.time, true)
+  assert.ok(lineWidth(probe, plan) <= first, `at ${first} the line measures ${lineWidth(probe, plan)}`)
+})
+
+test("#15 wide glyphs: a CJK branch pays columns, not characters", () => {
+  const ascii = input({ branchName: "ab" })
+  const cjk = input({ branchName: "项目" })
+  const asciiPlan = planSegments({ ...ascii, cols: 160 })
+  const cjkPlan = planSegments({ ...cjk, cols: 160 })
+  assert.ok(plannedChildren(cjk, cjkPlan).some((kid) => kid.includes("项目")))
+  assert.equal(lineWidth(cjk, cjkPlan) - lineWidth(ascii, asciiPlan), 2, "项目 costs two more cells than ab")
+})
