@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { planSegments, type PlanInput } from "../src/lib/plan.ts"
+import { lineWidth, planSegments, plannedChildren, type PlanInput } from "../src/lib/plan.ts"
 
 function input(overrides: Partial<PlanInput> = {}): PlanInput {
   return {
@@ -8,6 +8,7 @@ function input(overrides: Partial<PlanInput> = {}): PlanInput {
     name: "GPT-5",
     status: "idle",
     ctxPctText: " 62%",
+    ctxPct: 62,
     ctxLimitText: "124k/200k",
     rateShown: "   0 t/s",
     spent: "$1.23",
@@ -69,4 +70,57 @@ test("zero columns never produces negative budget or hidden required segments", 
 test("unknown model: layout still plans (name is optional)", () => {
   const plan = planSegments(input({ cols: 160, name: "", status: undefined }))
   assert.equal(plan.meterWidth, 12)
+})
+
+// Issue #27: the bar wrapped to two lines because the planner paid `.length`
+// while the host renderer pays terminal cells (⚡ and ⏱ are 2 columns each)
+// and charges a gap for every flex child — the flexGrow spacer included.
+
+test("the planned line is measured like the host renders it: children, cells, gaps", () => {
+  const wide = input({ cols: 200 })
+  const plan = planSegments(wide)
+  assert.deepEqual(plannedChildren(wide, plan), [
+    "[GPT-5]",
+    "📁 my-app",
+    "⎇ main",
+    "▰▰▰▰▰▰▰▱▱▱▱▱  62% 124k/200k",
+    "⚡    0 t/s",
+    "+12 −3",
+    "124k tok",
+    "cache  87%",
+    "⏱ 3m 07s",
+    "$1.23",
+  ])
+  assert.equal(lineWidth(wide, plan), 108) // exact, because it must never exceed cols
+})
+
+test("regression #27: the screenshot's data fits one line at every terminal width", () => {
+  const shot = input({
+    name: "Qwen3.8-Flash-Next (local)",
+    status: "busy",
+    ctxPctText: " 52%",
+    ctxLimitText: "68.0K/131k",
+    spent: "$0.00",
+    elapsed: "13d 23h",
+    diffText: "",
+    branchName: "feat/manual-production-deploy",
+    dirName: "TgBotIG9",
+    tokensText: "68.0K",
+    cachePctText: " 87%",
+  })
+  for (let cols = 0; cols <= 200; cols++) {
+    const plan = planSegments({ ...shot, cols })
+    const base = planSegments({ ...shot, cols, elapsed: "", branchName: undefined, dirName: undefined, tokensText: "", cachePctText: "", ctxLimitText: "" })
+    if (lineWidth(shot, base) > cols) continue // the required set alone cannot fit
+    assert.ok(lineWidth(shot, plan) <= cols, `cols=${cols} planned ${lineWidth(shot, plan)} would wrap`)
+  }
+})
+
+test("no layout outgrows its columns: the one-line invariant for default data", () => {
+  for (let cols = 0; cols <= 200; cols++) {
+    const plan = planSegments(input({ cols }))
+    const base = planSegments(input({ cols, elapsed: "", diffText: "", branchName: undefined, dirName: undefined, tokensText: "", cachePctText: "", ctxLimitText: "" }))
+    if (lineWidth(input(), base) > cols) continue
+    assert.ok(lineWidth(input(), plan) <= cols, `cols=${cols} planned ${lineWidth(input(), plan)} would wrap`)
+  }
 })

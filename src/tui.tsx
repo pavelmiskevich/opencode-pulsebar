@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import { Plugin } from "@opencode/plugin/tui"
-import { compact, duration, field, fmtModel, fmtRate, meter, money } from "./lib/format.ts"
+import { compact, duration, field, fmtModel, fmtRate, ICON_BRANCH, ICON_DIR, ICON_RATE, ICON_TIME, meter, money } from "./lib/format.ts"
 import {
   FAILURE_LIMIT,
   isDown,
@@ -477,6 +477,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
           name: texts.name,
           status,
           ctxPctText: texts.ctxPctText,
+          ctxPct: ctxValue.pct,
           ctxLimitText: texts.ctxLimitText,
           rateShown: texts.rateShown,
           spent: texts.spent,
@@ -566,13 +567,13 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         </Show>
         <Show when={plan().dir && plan().texts.dirName}>
           <text fg={theme().muted}>
-            <span style={{ fg: theme().warning }}>📁 </span>
+            <span style={{ fg: theme().warning }}>{`${ICON_DIR} `}</span>
             {plan().texts.dirName}
           </text>
         </Show>
         <Show when={plan().branch && plan().texts.branchName}>
           <text fg={theme().base}>
-            <span style={{ fg: theme().success }}>⎇ </span>
+            <span style={{ fg: theme().success }}>{`${ICON_BRANCH} `}</span>
             {plan().texts.branchName}
           </text>
         </Show>
@@ -586,7 +587,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         </text>
         {/* Click the speed slot to read the window it comes from. */}
         <text fg={rateColor()} onMouseUp={openStats}>
-          <span style={{ fg: theme().info }}>⚡ </span>
+          <span style={{ fg: theme().info }}>{`${ICON_RATE} `}</span>
           {plan().texts.rateShown}
         </text>
         <Show when={plan().diff}>
@@ -613,7 +614,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         </Show>
         <box flexGrow={1} />
         <Show when={plan().time}>
-          <text fg={theme().muted}>⏱ {plan().texts.elapsed}</text>
+          <text fg={theme().muted}>{`${ICON_TIME} `}{plan().texts.elapsed}</text>
         </Show>
         <text fg={cost() > 0 ? theme().success : theme().muted}>{plan().texts.spent}</text>
       </box>
