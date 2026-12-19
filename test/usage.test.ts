@@ -1,14 +1,17 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { type Tokens } from "../src/lib/tokens.ts"
+import { ZERO_TOKENS, type Tokens } from "../src/lib/tokens.ts"
 import {
   LEDGER_INITIAL,
   RETENTION_DAYS,
   ZERO_DAY,
   dayKey,
+  lastRequest,
   periodTotals,
   recordTurns,
+  usageLines,
   type Ledger,
+  type RequestUsage,
   type TurnEntry,
 } from "../src/lib/usage.ts"
 
@@ -126,4 +129,73 @@ test("ZERO_DAY is frozen and never mutated", () => {
 
 test("LEDGER_INITIAL is the documented empty ledger", () => {
   assert.deepEqual(LEDGER_INITIAL, { version: 1, days: {}, seen: {} })
+})
+
+// ————— Task 2: запрос и текст диалога —————
+
+const msg = (type: "user" | "assistant", tokens?: Tokens, cost?: number) => ({ type, tokens, cost })
+const noTokens: RequestUsage = { tokens: { ...ZERO_TOKENS, cache: { ...ZERO_TOKENS.cache } }, cost: 0 }
+
+test("lastRequest sums the turn after the last user message", () => {
+  const request = lastRequest([
+    msg("user"),
+    msg("assistant", tok(10, 5), 0.1),
+    msg("user"),
+    msg("assistant", tok(100, 20, 5, 1000, 10), 0.4),
+    msg("assistant", tok(1, 1), 0),
+  ])
+  assert.deepEqual(request?.tokens, { input: 101, output: 21, reasoning: 5, cache: { read: 1000, write: 10 } })
+  assert.equal(request?.cost, 0.4)
+})
+
+test("lastRequest without any user message sums all assistant steps", () => {
+  const both = lastRequest([msg("assistant", tok(1, 0)), msg("assistant", tok(0, 2))])
+  assert.deepEqual(both?.tokens, { input: 1, output: 2, reasoning: 0, cache: { read: 0, write: 0 } })
+  assert.equal(lastRequest([]), undefined)
+  assert.equal(lastRequest([msg("user")]), undefined)
+})
+
+test("lastRequest treats a missing cost as zero", () => {
+  const request = lastRequest([msg("assistant", tok(1, 1))])
+  assert.equal(request?.cost, 0)
+})
+
+test("usageLines renders aligned rows", () => {
+  const now = day("2026-12-17")
+  const ledger = recordTurns(LEDGER_INITIAL, "a", [turn("m1", now, tok(1000, 200, 0, 0, 0), 3.41)], now)
+  const request: RequestUsage = { tokens: tok(101, 21, 5, 1000, 10), cost: 0.4 }
+  const session: RequestUsage = { tokens: tok(61000, 12000, 3000, 500000, 41000), cost: 1.83 }
+  const rows = usageLines(ledger, now, request, session)
+  assert.match(rows[0]!, /^request\s+in 101\s+out 21\s+reas 5\s+cache 1\.0K\s+\$0\.40$/)
+  assert.match(rows[1]!, /^session\s+in 61K.*\$\d/)
+  assert.match(rows[2]!, /^today\s+1\.2K tok\s+\$3\.41$/)
+  assert.match(rows[3]!, /^week\s+1\.2K tok\s+\$3\.41$/)
+  assert.match(rows[4]!, /^month\s+1\.2K tok\s+\$3\.41$/)
+})
+
+test("usageLines renders an em-dash request row when there is no request yet", () => {
+  const rows = usageLines(undefined, day("2026-12-17"), undefined, noTokens)
+  assert.match(rows[0]!, /^request\s+—$/)
+})
+
+test("empty ledger renders zero-shaped rows", () => {
+  const rows = usageLines(undefined, day("2026-12-17"), undefined, noTokens)
+  assert.equal(rows.length, 5)
+  assert.match(rows[1]!, /^session\s+in 0\s+out 0\s+reas 0\s+cache 0\s+\$0\.00$/)
+  assert.match(rows[2]!, /^today\s+0 tok\s+\$0\.00$/)
+  assert.match(rows[3]!, /^week\s+0 tok\s+\$0\.00$/)
+  assert.match(rows[4]!, /^month\s+0 tok\s+\$0\.00$/)
+})
+
+test("sparkline covers the last ten non-empty days", () => {
+  const now = day("2026-12-17")
+  let ledger = LEDGER_INITIAL
+  for (let i = 0; i < 12; i++) {
+    ledger = recordTurns(ledger, "a", [turn(`m${i}`, now - i * DAY_MS, tok(100, 0, 0, 0, 0), 0.1)], now)
+  }
+  const rows = usageLines(ledger, now, undefined, noTokens)
+  assert.equal(rows.length, 6)
+  const blocks = rows[5]!.match(/[▁▂▃▄▅▆▇█]+/)
+  assert.ok(blocks, "sparkline row present")
+  assert.equal(blocks![0].length, 10)
 })
