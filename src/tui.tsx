@@ -33,6 +33,14 @@ import {
 import { planSegments, type PlanResult } from "./lib/plan.ts"
 import { pushTurn, statsLines } from "./lib/stats.ts"
 import { cacheHit, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
+import {
+  LEDGER_INITIAL,
+  lastRequest,
+  recordTurns,
+  usageLines,
+  type Ledger,
+  type TurnEntry,
+} from "./lib/usage.ts"
 
 type Ctx = Plugin.Context
 type Theme = Ctx["theme"]
@@ -150,6 +158,16 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     const value = sessionID()
     return value ? props.ctx.data.session.get(value) : undefined
   })
+
+  // Durable day ledger: persisted by the host, shared between running TUIs.
+  // A host without storage (or a store that refuses the key) leaves the panel
+  // alive with an in-memory copy — the dialog then shows zeros, no crash.
+  let usageStore: readonly [Ledger, (mutate: (draft: Ledger) => void) => Promise<void>] | undefined
+  try {
+    usageStore = props.ctx.storage.store<Ledger>("pulsebar/usage", { initial: LEDGER_INITIAL })
+  } catch (error) {
+    noteFailure("usage", error)
+  }
 
   /** Last assistant step with output — source of the model label and context usage. */
   const step = createMemo<Step | undefined>(() => {
@@ -291,6 +309,41 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   /** Turn averages of this session, newest last: the window the dialog reads. */
   const [turns, setTurns] = createSignal<number[]>([])
 
+  /**
+   * Fold this session's completed steps into the day ledger. The watermark in
+   * the ledger keeps a step counted once even when two TUIs settle it or the
+   * same settle runs twice; steps without a completion time (aborted) carry no
+   * day to attribute and are skipped. Runs inside the settle, so a throw lands
+   * in the tick's or the edge effect's guard, not on the user.
+   */
+  const recordUsage = (stamp: number) => {
+    const id = sessionID()
+    if (!id || !usageStore) return
+    const entries: TurnEntry[] = []
+    for (const message of props.ctx.data.session.message.list(id) ?? []) {
+      if (message.type !== "assistant") continue
+      const completed = message.time?.completed
+      const tokens = message.tokens
+      if (completed === undefined || !tokens) continue
+      entries.push({
+        id: String(message.id),
+        time: Number(completed),
+        tokens: {
+          input: tokens.input,
+          output: tokens.output,
+          reasoning: tokens.reasoning,
+          cache: { read: tokens.cache.read, write: tokens.cache.write },
+        },
+        cost: (message as unknown as { cost?: number }).cost ?? 0,
+      })
+    }
+    // The mutation runs against the shared draft, so the watermark check and
+    // the write are one atomic step across every TUI writing this key.
+    void usageStore[1]((draft) => Object.assign(draft, recordTurns(draft, id, entries, stamp))).catch((error) =>
+      noteFailure("usage", error),
+    )
+  }
+
   /** Turn over: measure its average, excluding every pause spent on tools. */
   const settledInput = (stamp: number, instant: number) => {
     const turn = activeTurn
@@ -301,6 +354,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     activeTurn = undefined
     setMeasuring(false)
     if (average !== undefined) setTurns((prev) => pushTurn(prev, average))
+    recordUsage(stamp)
     return { now: stamp, instant, active: false, average, turnEnded: average !== undefined } satisfies RateInput
   }
 
@@ -524,6 +578,38 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     }
   }
 
+  /**
+   * Tokens of the last request, this session and the ledger periods in a
+   * dialog. Same degradation as /pulsebar: a broken read shows zero-shaped
+   * rows, a host without the dialog API gets a toast.
+   */
+  const openUsage = () => {
+    let message: string
+    try {
+      const id = sessionID()
+      const messages = id ? (props.ctx.data.session.message.list(id) ?? []) : []
+      const request = lastRequest(
+        messages.map((m) => ({
+          type: m.type,
+          tokens: m.type === "assistant" ? m.tokens : undefined,
+          cost: (m as unknown as { cost?: number }).cost ?? 0,
+        })),
+      )
+      message = usageLines(usageStore?.[0], Date.now(), request, {
+        tokens: session()?.tokens ?? ZERO_TOKENS,
+        cost: id ? props.ctx.data.session.cost(id) : 0,
+      }).join("\n")
+    } catch (error) {
+      noteFailure("usage", error)
+      message = usageLines(undefined, Date.now(), undefined, { tokens: ZERO_TOKENS, cost: 0 }).join("\n")
+    }
+    try {
+      void props.ctx.ui.dialog.alert({ title: "Token usage", message }).catch(() => tell(message))
+    } catch {
+      tell(message)
+    }
+  }
+
   // `/pulsebar` is the keyboard path to the same numbers; clicking the ⚡
   // segment is the mouse path.
   props.ctx.keymap.layer(() => ({
@@ -536,6 +622,13 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         group: "pulsebar",
         slash: { name: "pulsebar" },
         run: openStats,
+      },
+      {
+        id: "pulsebar.usage",
+        title: "Show token usage statistics",
+        group: "pulsebar",
+        slash: { name: "tokens" },
+        run: openUsage,
       },
     ],
   }))
@@ -602,8 +695,11 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
             )
           })()}
         </Show>
+        {/* Click the token count to read where the tokens went. */}
         <Show when={plan().tokens}>
-          <text fg={plan().totals.used > 0 ? theme().muted : theme().faint}>{plan().texts.tokensText} tok</text>
+          <text fg={plan().totals.used > 0 ? theme().muted : theme().faint} onMouseUp={openUsage}>
+            {plan().texts.tokensText} tok
+          </text>
         </Show>
         <Show when={plan().cache}>
           <text fg={plan().totals.cache > 0 ? theme().muted : theme().faint}>
