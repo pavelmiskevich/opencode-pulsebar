@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { compact, duration, effortLabel, field, fmtModel, fmtRate, meter, money } from "../src/lib/format.ts"
+import { compact, displayWidth, duration, effortLabel, field, fmtModel, fmtRate, meter, money } from "../src/lib/format.ts"
 
 test("compact: plain numbers below 1000", () => {
   assert.equal(compact(0), "0")
@@ -126,4 +126,28 @@ test("fmtModel: default, empty and missing variants add nothing", () => {
   assert.equal(fmtModel("GPT-5", "default"), "GPT-5")
   assert.equal(fmtModel("GPT-5", ""), "GPT-5")
   assert.equal(fmtModel("GPT-5", undefined), "GPT-5")
+})
+
+test("displayWidth: emoji and wide glyphs cost the cells the host renderer gives them", () => {
+  assert.equal(displayWidth(""), 0)
+  assert.equal(displayWidth("Qwen3.8-Flash-Next (local)"), 26)
+  assert.equal(displayWidth("⚡"), 2) // one code unit, two columns — the .length lie
+  assert.equal(displayWidth("⏱"), 2)
+  assert.equal(displayWidth("📁"), 2)
+  assert.equal(displayWidth("⚡️"), 2) // a variation selector adds nothing
+  assert.equal(displayWidth("⎇"), 1) // ambiguous width reads narrow, as the host does
+  assert.equal(displayWidth("●"), 1)
+  assert.equal(displayWidth("▰▰▰▰▰▱▱▱"), 8)
+  assert.equal(displayWidth("−3"), 2)
+  assert.equal(displayWidth("é"), 1)
+  assert.equal(displayWidth("ф"), 1)
+  assert.equal(displayWidth("漢字"), 4)
+  assert.equal(displayWidth("项目"), 4) // the branch name from issue #15: 2 characters, 4 columns
+  assert.equal(displayWidth("ｆｕｌｌ"), 8)
+})
+
+test("displayWidth: never narrower than the sequence it renders as", () => {
+  assert.ok(displayWidth("👍🏽") >= 2) // skin-tone modifier: overcounting is safe, under is not
+  assert.ok(displayWidth("👨‍👩‍👧") >= 2)
+  assert.equal(displayWidth("x‍y"), 2) // the joiner itself claims no cell
 })
