@@ -129,12 +129,12 @@ request, this session and three fixed periods over a durable day-by-day ledger:
 
 ```text
 Token usage
-request  in 8.2K  out 1.4K  reas 900   cache 44K    $0.04
-session  in 61K   out 12K   reas 3.0K  cache 541K   $1.83
-today    1.2M tok  $3.41
-week     8.4M tok  $21.10
-month    10.2M tok  $24.50
-         ▁▄▂▇█▇▅▇▆▇
+request  in 8.2K   out 1.4K   reas 907    cache 45K    $0.04
+session  in 61K    out 12K    reas 3.0K   cache 541K   $1.83
+today       1.2M tok     $2.59
+week       10.2M tok    $21.44
+month      19.4M tok    $40.71
+         ▁▇▅▂█▁▆▄▁▃
 ```
 
 - **Rows.** `request` sums the assistant steps after the last user message — computed live from the
@@ -143,8 +143,9 @@ month    10.2M tok  $24.50
   buckets of the last 1, 7 and 30 local days.
 - **Ledger.** One bucket per local day — input, output, reasoning, cache read/write and cost — folded
   in at every turn settle from the steps that completed. It lives in the host's plugin storage, so it
-  is durable across TUI restarts and shared by every running TUI. It starts counting at install:
-  usage from before that is simply not in it.
+  is durable across TUI restarts and shared by every running TUI. A session opened before the install
+  contributes the steps its message list still holds: they fold in at its first settle; older history
+  is simply not in it.
 - **No double counting.** The ledger remembers, per session, the last message id it recorded and
   skips everything up to it. Two TUIs watching the same session, a settle that runs twice, a restart
   mid-session — each step is folded in exactly once.
@@ -220,10 +221,10 @@ fallback chains, so any theme works. Custom palettes are planned (see issues).
   on session switch, never persisted. Percentiles over so few turns characterise that session, not the
   model. Clicking the slot needs mouse support in your terminal; `/pulsebar` is the keyboard path.
 - Cost depends on host-reported costs or price tables; local providers without prices show `$0.00`.
-- The usage ledger only knows the plugin's own lifetime: it counts from install, covers every session
+- The usage ledger only knows the plugin's own lifetime: it folds in whatever completed steps the
+  message list still shows — including in sessions opened before the install — covers every session
   the plugin has seen (across projects and TUIs), and keeps just the last 92 local days. Older usage
-  and anything from before the install is not in it. Clicking the token count needs mouse support;
-  `/tokens` is the keyboard path.
+  is not in it. Clicking the token count needs mouse support; `/tokens` is the keyboard path.
 - The panel shutdown is terminal for the running TUI: after 3 failures in 5 minutes the bar stays
   away until the TUI restarts — no automatic retry, by design.
 - No configuration yet — segment visibility is decided by width, not by you (config is planned).

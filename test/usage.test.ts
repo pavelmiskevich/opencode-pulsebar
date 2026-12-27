@@ -12,6 +12,7 @@ import {
   usageLines,
   type Ledger,
   type RequestUsage,
+  type SeenMark,
   type TurnEntry,
 } from "../src/lib/usage.ts"
 
@@ -20,6 +21,19 @@ const tok = (input = 0, output = 0, reasoning = 0, read = 0, write = 0): Tokens 
 const day = (iso: string, hour = 12) => new Date(`${iso}T${String(hour).padStart(2, "0")}:00:00`).getTime()
 const DAY_MS = 86_400_000
 const turn = (id: string, time: number, tokens: Tokens, cost = 0): TurnEntry => ({ id, time, tokens, cost })
+const mark = (id: string, at: number): SeenMark => ({ id, at })
+
+/** Run the assertions in another zone; TZ changes are process-wide. */
+function inZone(zone: string, body: () => void): void {
+  const previous = process.env.TZ
+  process.env.TZ = zone
+  try {
+    body()
+  } finally {
+    if (previous === undefined) delete process.env.TZ
+    else process.env.TZ = previous
+  }
+}
 
 test("dayKey renders the local date", () => {
   assert.equal(dayKey(day("2026-12-17")), "2026-12-17")
@@ -40,7 +54,7 @@ test("entries land in the day of their own completion", () => {
   assert.equal(ledger.days["2026-12-16"]?.cost, 0.2)
   assert.equal(ledger.days["2026-12-17"]?.output, 5)
   assert.equal(ledger.days["2026-12-17"]?.cost, 0.1)
-  assert.equal(ledger.seen.ses_a, "m2")
+  assert.equal(ledger.seen.ses_a?.id, "m2")
 })
 
 test("watermark ignores ids already recorded", () => {
@@ -48,30 +62,30 @@ test("watermark ignores ids already recorded", () => {
   const entries = [turn("m1", stamp, tok(10, 1, 0, 0, 0), 0.1), turn("m2", stamp, tok(1, 1, 0, 0, 0), 0.1)]
   const first = recordTurns(LEDGER_INITIAL, "a", entries, stamp)
   const second = recordTurns(first, "a", entries, stamp)
-  assert.deepEqual(second, first)
-  // Второй TUI: свой ledger с теми же ходами, но watermark от первого — без двойного счёта.
+  assert.equal(second, first)
+  // A second TUI with the first one's watermark must not count anything twice.
   const other = recordTurns(LEDGER_INITIAL, "a", entries, stamp)
   const merged = recordTurns({ ...other, seen: { ...first.seen } }, "a", entries, stamp)
   assert.deepEqual(merged.days, first.days)
-  assert.equal(merged.seen.a, "m2")
+  assert.equal(merged.seen.a?.id, "m2")
 })
 
 test("watermark not in the list falls back to id order", () => {
   const stamp = day("2026-12-17")
-  const base: Ledger = { version: 1, days: {}, seen: { a: "m2" } }
+  const base: Ledger = { version: 1, days: {}, seen: { a: mark("m2", stamp) } }
   const full = recordTurns(base, "a", [
     turn("m2", stamp, tok(100, 0, 0, 0, 0)),
     turn("m3", stamp, tok(10, 0, 0, 0, 0)),
     turn("m4", stamp, tok(1, 0, 0, 0, 0)),
   ], stamp)
   assert.equal(full.days["2026-12-17"]?.input, 11)
-  assert.equal(full.seen.a, "m4")
+  assert.equal(full.seen.a?.id, "m4")
   const pruned = recordTurns(base, "a", [
     turn("m1", stamp, tok(1000, 0, 0, 0, 0)),
     turn("m3", stamp, tok(10, 0, 0, 0, 0)),
   ], stamp)
   assert.equal(pruned.days["2026-12-17"]?.input, 10)
-  assert.equal(pruned.seen.a, "m3")
+  assert.equal(pruned.seen.a?.id, "m3")
 })
 
 test("retention drops buckets older than 92 local days", () => {
@@ -83,17 +97,104 @@ test("retention drops buckets older than 92 local days", () => {
   assert.equal(kept.days[dayKey(stamp - 91 * DAY_MS)]?.input, 1)
 })
 
-test("periodTotals sums the last N local days", () => {
+test("retention counts local days, not elapsed 24-hour windows", () => {
+  // Berlin, 2026-03-29: the spring-forward night has 23 hours. The horizon
+  // under the midnight edge must be the calendar day, not the shifted clock.
+  inZone("Europe/Berlin", () => {
+    const stamp = new Date(2026, 2, 30, 0, 30).getTime()
+    const inside = recordTurns(
+      LEDGER_INITIAL,
+      "a",
+      [turn("old", new Date(2025, 11, 29, 12).getTime(), tok(1, 0, 0, 0, 0), 0)],
+      stamp,
+    )
+    assert.equal(inside.days["2025-12-29"]?.input, 1)
+    const outside = recordTurns(
+      LEDGER_INITIAL,
+      "a",
+      [turn("old", new Date(2025, 11, 28, 12).getTime(), tok(1, 0, 0, 0, 0), 0)],
+      stamp,
+    )
+    assert.equal(outside.days["2025-12-28"], undefined)
+  })
+})
+
+test("periodTotals walks local calendar days across a DST shift", () => {
+  // 2026-03-29 Berlin is the 23-hour day: subtracting 86_400_000 ms lands on
+  // the day before and counts 2026-03-28 twice instead of 2026-03-29 once.
+  inZone("Europe/Berlin", () => {
+    const now = new Date(2026, 2, 30, 0, 30).getTime()
+    const ledger: Ledger = {
+      version: 1,
+      days: {
+        "2026-03-28": { ...ZERO_DAY, output: 100 },
+        "2026-03-29": { ...ZERO_DAY, output: 1 },
+      },
+      seen: {},
+    }
+    assert.equal(periodTotals(ledger, 2, now).output, 1)
+    assert.equal(periodTotals(ledger, 3, now).output, 101)
+  })
+})
+
+test("watermarks roll off with the same retention as the buckets", () => {
+  const stamp = day("2026-12-17")
+  let ledger = recordTurns(LEDGER_INITIAL, "old", [turn("m1", day("2026-09-01"), tok(5, 0, 0, 0, 0), 0)], day("2026-09-01"))
+  ledger = recordTurns(ledger, "fresh", [turn("m1", day("2026-12-16"), tok(2, 0, 0, 0, 0), 0)], day("2026-12-16"))
+  const next = recordTurns(ledger, "a", [turn("x", stamp, tok(1, 0, 0, 0, 0), 0)], stamp)
+  assert.equal(next.seen.old, undefined) // its last fold predates the horizon
+  assert.ok(next.seen.fresh) // an active session's watermark stays
+  assert.equal(next.seen.a?.id, "x")
+  // Replaying an expired session cannot resurrect old buckets: they are pruned again.
+  const replay = recordTurns(next, "old", [turn("m1", day("2026-09-01"), tok(7, 0, 0, 0, 0), 1)], stamp)
+  assert.equal(replay.days[dayKey(day("2026-09-01"))], undefined)
+  assert.equal(next.days["2026-12-17"]?.input, 1)
+})
+
+test("a corrupt draft cannot crash the fold", () => {
+  const stamp = day("2026-12-17")
+  const corrupt = {
+    version: 1,
+    days: { "2026-12-17": { input: "12", output: Number.NaN, cost: null }, garbage: 42 },
+    seen: { a: "m1", b: null },
+  } as unknown as Ledger
+  const next = recordTurns(corrupt, "a", [turn("m2", stamp, tok(1, 1, 0, 0, 0), 0.1)], stamp)
+  assert.equal(next.days["2026-12-17"]?.input, 1) // "12" reads as zero
+  assert.equal(next.days["2026-12-17"]?.output, 1) // NaN reads as zero
+  assert.equal(next.days["2026-12-17"]?.cost, 0.1)
+  assert.equal((next.days as Record<string, unknown>).garbage, undefined) // non-buckets are dropped
+  assert.equal(next.seen.b, undefined)
+  assert.equal(next.seen.a?.id, "m2") // a string watermark falls back to no watermark
+})
+
+test("non-finite entry values are recorded as zero", () => {
+  const stamp = day("2026-12-17")
+  const dirty = recordTurns(LEDGER_INITIAL, "a", [
+    { id: "m1", time: Number.NaN, tokens: tok(Number.NaN, 5, 0, 0, 0), cost: Number.POSITIVE_INFINITY },
+  ], stamp)
+  assert.equal(dirty.days["2026-12-17"]?.input, 0)
+  assert.equal(dirty.days["2026-12-17"]?.output, 5)
+  assert.equal(dirty.days["2026-12-17"]?.cost, 0)
+})
+
+test("periodTotals ignores corrupt buckets", () => {
   const now = day("2026-12-17")
-  let ledger = recordTurns(LEDGER_INITIAL, "a", [turn("m1", now, tok(0, 10, 0, 0, 0), 1)], now)
-  ledger = recordTurns(ledger, "a", [turn("m2", day("2026-12-16"), tok(0, 20, 0, 0, 0), 2)], now)
-  ledger = recordTurns(ledger, "a", [turn("m3", day("2026-12-09"), tok(0, 30, 0, 0, 0), 3)], now)
-  assert.equal(periodTotals(ledger, 1, now).output, 10)
-  assert.equal(periodTotals(ledger, 7, now).output, 30)
-  assert.equal(periodTotals(ledger, 30, now).output, 60)
-  assert.equal(periodTotals(ledger, 30, now).cost, 6)
-  const empty = periodTotals(LEDGER_INITIAL, 7, now)
-  assert.deepEqual(empty, ZERO_DAY)
+  const corrupt = {
+    version: 1,
+    days: { "2026-12-17": { input: Number.NaN, output: "7" }, "2026-12-16": 5 },
+    seen: {},
+  } as unknown as Ledger
+  const total = periodTotals(corrupt, 2, now)
+  assert.deepEqual(total, { ...ZERO_DAY })
+})
+
+test("lastRequest ignores corrupt values", () => {
+  const request = lastRequest([
+    { type: "assistant", tokens: tok(1, Number.NaN), cost: Number.NaN },
+  ])
+  assert.equal(request?.tokens.input, 1)
+  assert.equal(request?.tokens.output, 0)
+  assert.equal(request?.cost, 0)
 })
 
 test("recordTurns keeps the input ledger untouched", () => {
@@ -108,7 +209,7 @@ test("recordTurns keeps the input ledger untouched", () => {
   const input = deepFreeze({
     version: 1 as const,
     days: { "2026-12-16": { ...ZERO_DAY, input: 5 } },
-    seen: { a: "m1" },
+    seen: { a: mark("m1", stamp) },
   })
   const entries = deepFreeze([turn("m1", stamp, tok(1, 0, 0, 0, 0)), turn("m2", stamp, tok(10, 0, 0, 0, 0))])
   const before = JSON.stringify(input)
@@ -131,7 +232,7 @@ test("LEDGER_INITIAL is the documented empty ledger", () => {
   assert.deepEqual(LEDGER_INITIAL, { version: 1, days: {}, seen: {} })
 })
 
-// ————— Task 2: запрос и текст диалога —————
+// ————— The request row and the dialog text —————
 
 const msg = (type: "user" | "assistant", tokens?: Tokens, cost?: number) => ({ type, tokens, cost })
 const noTokens: RequestUsage = { tokens: { ...ZERO_TOKENS, cache: { ...ZERO_TOKENS.cache } }, cost: 0 }
@@ -171,6 +272,29 @@ test("usageLines renders aligned rows", () => {
   assert.match(rows[2]!, /^today\s+1\.2K tok\s+\$3\.41$/)
   assert.match(rows[3]!, /^week\s+1\.2K tok\s+\$3\.41$/)
   assert.match(rows[4]!, /^month\s+1\.2K tok\s+\$3\.41$/)
+})
+
+test("detail columns keep a space for the widest compact values", () => {
+  const now = day("2026-12-17")
+  const huge: RequestUsage = {
+    tokens: tok(100_000_000, 100_000_000, 100_000_000, 50_000_000, 50_000_000),
+    cost: 12.5,
+  }
+  const rows = usageLines(undefined, now, huge, huge)
+  // "100.0M" fills the compact budget; the column must still separate itself.
+  assert.match(rows[0]!, /^request\s+in 100\.0M out 100\.0M reas 100\.0M cache 100\.0M \$12\.50$/)
+})
+
+test("period rows line their money up in one column", () => {
+  const now = day("2026-12-17")
+  let ledger = recordTurns(LEDGER_INITIAL, "a", [turn("m1", now, tok(0, 10, 0, 0, 0), 0.5)], now)
+  ledger = recordTurns(ledger, "a", [turn("m2", day("2026-12-12"), tok(0, 900_000, 0, 0, 0), 4.25)], now)
+  const rows = usageLines(ledger, now, undefined, noTokens)
+  const money = rows.slice(2, 5).map((row) => row.lastIndexOf("$"))
+  assert.equal(money[1], money[0])
+  assert.equal(money[2], money[0])
+  assert.match(rows[2]!, /^today\s+10 tok\s+\$0\.50$/)
+  assert.match(rows[3]!, /^week\s+900K tok\s+\$4\.75$/)
 })
 
 test("usageLines renders an em-dash request row when there is no request yet", () => {

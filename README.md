@@ -123,20 +123,20 @@ tokens went — the last request, this session, and three fixed periods:
 
 ```text
 Token usage
-request  in 8.2K  out 1.4K  reas 900   cache 44K    $0.04
-session  in 61K   out 12K   reas 3.0K  cache 541K   $1.83
-today    1.2M tok  $3.41
-week     8.4M tok  $21.10
-month    10.2M tok  $24.50
-         ▁▄▂▇█▇▅▇▆▇
+request  in 8.2K   out 1.4K   reas 907    cache 45K    $0.04
+session  in 61K    out 12K    reas 3.0K   cache 541K   $1.83
+today       1.2M tok     $2.59
+week       10.2M tok    $21.44
+month      19.4M tok    $40.71
+         ▁▇▅▂█▁▆▄▁▃
 ```
 
 - `request` is the turn you just ran, summed live from the message list; `session` is the host's
   session totals. Neither is stored anywhere.
 - `today`, `week` and `month` sum a durable ledger: one bucket per local day, folded in when a turn
-  settles. It starts counting when you install the plugin, covers every session the plugin sees —
-  any project, several TUIs at once, each step counted once — survives TUI restarts, and keeps the
-  last 92 days.
+  settles. It covers every session the plugin sees — any project, several TUIs at once, each step
+  counted once — survives TUI restarts, and keeps the last 92 days. A session opened before the
+  install still contributes the steps its message list holds: they fold in at its first settle.
 - The sparkline is the last ten days the ledger saw, oldest on the left, scaled to its own low and
   high.
 - `/pulsebar` stays the speed dialog; `/tokens` is the usage one. A host without plugin storage

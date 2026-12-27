@@ -38,10 +38,11 @@ All notable changes to this project are documented here. The format follows
 
 - Token usage statistics on demand: click the `N tok` segment or run `/tokens` to see the last
   request, this session and exact `today` / `week` / `month` totals, with a sparkline of the last
-  busy days. Periods come from a durable day-bucket ledger in the host's plugin storage: it starts
-  counting at install, folds completed steps in at every turn settle, counts each step exactly once
-  across running TUIs (per-session message watermark), covers every session the plugin sees and
-  keeps the last 92 local days. The bar gains no new segment; `/pulsebar` stays speed-only.
+  busy days. Periods come from a durable day-bucket ledger in the host's plugin storage: it folds
+  completed steps in at every turn settle — also in sessions opened before the install, from the
+  steps their message list still shows — counts each step exactly once across running TUIs
+  (per-session message watermark), covers every session the plugin sees and keeps the last 92
+  local days. The bar gains no new segment; `/pulsebar` stays speed-only.
 - Resilience: every segment computes behind a guard — a throw hides only that segment (the line
   keeps its shape with fixed fallbacks) and logs its reason once; 3 segment failures within
   5 minutes stop all timers and release the footer slot. Hot reload retires the previous instance

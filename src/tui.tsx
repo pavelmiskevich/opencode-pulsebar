@@ -172,10 +172,14 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // A host without storage (or a store that refuses the key) leaves the panel
   // alive with an in-memory copy — the dialog then shows zeros, no crash.
   let usageStore: readonly [Ledger, (mutate: (draft: Ledger) => void) => Promise<void>] | undefined
-  try {
-    usageStore = props.ctx.storage.store<Ledger>("pulsebar/usage", { initial: LEDGER_INITIAL })
-  } catch (error) {
-    noteFailure("usage", error)
+  if (typeof props.ctx.storage?.store === "function") {
+    try {
+      usageStore = props.ctx.storage.store<Ledger>("pulsebar/usage", { initial: LEDGER_INITIAL })
+    } catch (error) {
+      // Only a real host store refusing this key is a failure; a host that
+      // has no storage at all simply never gets here.
+      noteFailure("usage", error)
+    }
   }
 
   /** Last assistant step with output — source of the model label and context usage. */
@@ -326,7 +330,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     const id = sessionID()
     if (!id || !usageStore) return
     const entries: TurnEntry[] = []
-    for (const message of props.ctx.data.session.message.list(id) ?? []) {
+    for (const message of messages() ?? []) {
       if (message.type !== "assistant") continue
       const completed = message.time?.completed
       const tokens = message.tokens
@@ -340,14 +344,20 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
           reasoning: tokens.reasoning,
           cache: { read: tokens.cache.read, write: tokens.cache.write },
         },
-        cost: (message as unknown as { cost?: number }).cost ?? 0,
+        cost: message.cost ?? 0,
       })
     }
+    // Idle settles keep calling this every second: when the fold is a no-op
+    // the shared draft already holds the watermark, so skip the write entirely.
+    const current = usageStore[0]
+    if (recordTurns(current, id, entries, stamp) === current) return
     // The mutation runs against the shared draft, so the watermark check and
-    // the write are one atomic step across every TUI writing this key.
-    void usageStore[1]((draft) => Object.assign(draft, recordTurns(draft, id, entries, stamp))).catch((error) =>
-      noteFailure("usage", error),
-    )
+    // the write are one atomic step across every TUI writing this key; a draft
+    // another TUI already brought up to date stays untouched.
+    void usageStore[1]((draft) => {
+      const next = recordTurns(draft, id, entries, stamp)
+      if (next !== draft) Object.assign(draft, next)
+    }).catch((error) => noteFailure("usage", error))
   }
 
   /** Turn over: measure its average, excluding every pause spent on tools. */
@@ -447,6 +457,20 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
       noteFailure("calibration", error)
     }
   })
+
+  // A completed step must reach the ledger even when no busy→idle edge was
+  // seen (the bar mounted mid-session, or the settle raced the status flip).
+  // The watermark makes every repeated fold a no-op, so firing on each
+  // completion edge is safe.
+  createEffect(
+    on(completedStep, (done) => {
+      try {
+        if (done) recordUsage(Date.now())
+      } catch (error) {
+        noteFailure("usage", error)
+      }
+    }),
+  )
 
   const stopDelta = run("delta", () =>
     props.ctx.data.on("session.text.delta", (event) => {
@@ -599,18 +623,16 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const openUsage = () => {
     let message: string
     try {
-      const id = sessionID()
-      const messages = id ? (props.ctx.data.session.message.list(id) ?? []) : []
       const request = lastRequest(
-        messages.map((m) => ({
+        (messages() ?? []).map((m) => ({
           type: m.type,
           tokens: m.type === "assistant" ? m.tokens : undefined,
-          cost: (m as unknown as { cost?: number }).cost ?? 0,
+          cost: m.type === "assistant" ? m.cost ?? 0 : 0,
         })),
       )
       message = usageLines(usageStore?.[0], Date.now(), request, {
-        tokens: session()?.tokens ?? ZERO_TOKENS,
-        cost: id ? props.ctx.data.session.cost(id) : 0,
+        tokens: tokens() ?? ZERO_TOKENS,
+        cost: cost() ?? 0,
       }).join("\n")
     } catch (error) {
       noteFailure("usage", error)

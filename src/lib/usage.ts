@@ -1,10 +1,11 @@
 /**
- * Token usage ledger: one bucket per local day plus a per-session watermark
- * of the last recorded message id. Pure functions — the ledger is passed in
- * and a new one is returned, so the caller owns the state (and the storage
- * that persists it) and the tests stay deterministic.
+ * Token usage ledger: one bucket per local day plus one per-session watermark
+ * of the last step recorded. Pure functions — the ledger is passed in and a
+ * new one is returned, so the caller owns the state (and the storage that
+ * persists it) and the tests stay deterministic. Values arriving from a
+ * persisted draft may be corrupt; every read sanitizes them.
  */
-import { compact, money } from "./format.ts"
+import { compact, field, money } from "./format.ts"
 import { sparkline } from "./stats.ts"
 import type { Tokens } from "./tokens.ts"
 
@@ -35,20 +36,21 @@ export const ZERO_DAY: DayUsage = Object.freeze({
  */
 export type TurnEntry = { id: string; time?: number; tokens: Tokens; cost: number }
 
+/** One session's watermark: last recorded step id and when it landed. */
+export type SeenMark = { id: string; at: number }
+
 export type Ledger = {
   version: 1
   /** Day buckets keyed by local "YYYY-MM-DD". */
   days: Record<string, DayUsage>
-  /** Last recorded message id per session. */
-  seen: Record<string, string>
+  /** Last recorded step per session; rolls off with the retention window. */
+  seen: Record<string, SeenMark>
 }
 
 export const LEDGER_INITIAL: Ledger = { version: 1, days: {}, seen: {} }
 
-/** Day buckets older than this many local days are dropped on every record. */
+/** Buckets and watermarks older than this many local days drop on every record. */
 export const RETENTION_DAYS = 92
-
-const DAY_MS = 86_400_000
 
 /** Local calendar date of a timestamp as "YYYY-MM-DD" (keys sort as strings). */
 export function dayKey(stamp: number): string {
@@ -58,8 +60,66 @@ export function dayKey(stamp: number): string {
   return `${d.getFullYear()}-${month}-${day}`
 }
 
-/** Entries the session has not contributed yet (plan semantics): after the
- * watermark entry when the list still contains it, id order when it does not. */
+/**
+ * The local date `days` before `stamp`, shifted by calendar rather than by a
+ * fixed 86_400_000 ms: DST days are 23 or 25 hours long, and noon avoids the
+ * midnight edges where the clock jumps.
+ */
+function shiftDays(stamp: number, days: number): number {
+  const d = new Date(stamp)
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - days, 12).getTime()
+}
+
+/** Only finite numbers survive; anything else reads as zero. */
+function finite(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0
+}
+
+/** Object view of a value the persisted draft may have lost its shape on. */
+function record(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {}
+}
+
+/** A plausible bucket key: what `dayKey` could have produced. */
+function isDayKey(key: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(key)
+}
+
+/** One day bucket read out of a possibly corrupt draft. */
+function cleanDay(value: unknown): DayUsage {
+  const day = record(value)
+  return {
+    input: finite(day.input),
+    output: finite(day.output),
+    reasoning: finite(day.reasoning),
+    cacheRead: finite(day.cacheRead),
+    cacheWrite: finite(day.cacheWrite),
+    cost: finite(day.cost),
+  }
+}
+
+/** One watermark, or undefined when the stored value is no longer one. */
+function cleanMark(value: unknown): SeenMark | undefined {
+  const mark = record(value)
+  return typeof mark.id === "string" ? { id: mark.id, at: finite(mark.at) } : undefined
+}
+
+/** Token parts, cleaned of anything a corrupt draft could hold. */
+function cleanTokens(value: unknown): Tokens {
+  const tokens = record(value)
+  const cache = record(tokens.cache)
+  return {
+    input: finite(tokens.input),
+    output: finite(tokens.output),
+    reasoning: finite(tokens.reasoning),
+    cache: { read: finite(cache.read), write: finite(cache.write) },
+  }
+}
+
+/**
+ * Entries the session has not contributed yet (plan semantics): after the
+ * watermark entry when the list still contains it, id order when it does not.
+ */
 function unrecorded(entries: readonly TurnEntry[], watermark: string | undefined): readonly TurnEntry[] {
   if (watermark === undefined) return entries
   const at = entries.findLastIndex((entry) => entry.id === watermark)
@@ -70,8 +130,9 @@ function unrecorded(entries: readonly TurnEntry[], watermark: string | undefined
 /**
  * Record the steps a session added since its watermark and return a new
  * ledger; the input is never touched. Each entry lands in the day of its own
- * completion, and buckets past the retention horizon disappear — so entries
- * dated older than the cutoff never accumulate.
+ * completion, and everything past the retention horizon — buckets and stale
+ * watermarks alike — disappears, so replaying an expired session can only
+ * ever add steps still inside the window.
  */
 export function recordTurns(
   ledger: Ledger,
@@ -79,43 +140,53 @@ export function recordTurns(
   entries: readonly TurnEntry[],
   stamp: number,
 ): Ledger {
-  const watermark = ledger.seen[sessionID]
-  const fresh = unrecorded(entries, watermark)
+  const watermark = cleanMark(record(ledger?.seen)[sessionID])
+  const fresh = unrecorded(entries, watermark?.id)
   if (fresh.length === 0) return ledger
   const days: Record<string, DayUsage> = {}
-  for (const [key, bucket] of Object.entries(ledger.days)) days[key] = { ...bucket }
-  let lastID = watermark
+  for (const [key, bucket] of Object.entries(record(ledger?.days))) {
+    if (isDayKey(key)) days[key] = cleanDay(bucket)
+  }
+  let lastID = watermark?.id
   for (const entry of fresh) {
-    const key = dayKey(entry.time ?? stamp)
-    const bucket: DayUsage = { ...(days[key] ?? ZERO_DAY) }
-    bucket.input += entry.tokens.input
-    bucket.output += entry.tokens.output
-    bucket.reasoning += entry.tokens.reasoning
-    bucket.cacheRead += entry.tokens.cache.read
-    bucket.cacheWrite += entry.tokens.cache.write
-    bucket.cost += entry.cost
-    days[key] = bucket
+    const when = finite(entry.time ?? Number.NaN)
+    const bucket: DayUsage = { ...(days[dayKey(when > 0 ? when : stamp)] ?? ZERO_DAY) }
+    const parts = cleanTokens(entry.tokens)
+    bucket.input += parts.input
+    bucket.output += parts.output
+    bucket.reasoning += parts.reasoning
+    bucket.cacheRead += parts.cache.read
+    bucket.cacheWrite += parts.cache.write
+    bucket.cost += finite(entry.cost)
+    days[dayKey(when > 0 ? when : stamp)] = bucket
     lastID = entry.id
   }
-  const cutoff = dayKey(stamp - (RETENTION_DAYS - 1) * DAY_MS)
+  const horizon = shiftDays(stamp, RETENTION_DAYS - 1)
+  const cutoff = dayKey(horizon)
   for (const key of Object.keys(days)) {
     if (key < cutoff) delete days[key]
   }
-  return { version: 1, days, seen: { ...ledger.seen, [sessionID]: lastID } }
+  const seen: Record<string, SeenMark> = {}
+  for (const [id, value] of Object.entries(record(ledger?.seen))) {
+    const mark = cleanMark(value)
+    if (mark !== undefined && mark.at >= horizon) seen[id] = mark
+  }
+  seen[sessionID] = { id: lastID ?? "", at: finite(stamp) }
+  return { version: 1, days, seen }
 }
 
 /** Sum of the buckets of the last `days` local days ending at `now`. */
 export function periodTotals(ledger: Ledger, days: number, now: number): DayUsage {
   const total: DayUsage = { ...ZERO_DAY }
+  const buckets = record(ledger?.days)
   for (let i = 0; i < days; i++) {
-    const bucket = ledger.days[dayKey(now - i * DAY_MS)]
-    if (!bucket) continue
-    total.input += bucket.input
-    total.output += bucket.output
-    total.reasoning += bucket.reasoning
-    total.cacheRead += bucket.cacheRead
-    total.cacheWrite += bucket.cacheWrite
-    total.cost += bucket.cost
+    const day = cleanDay(buckets[dayKey(shiftDays(now, i))])
+    total.input += day.input
+    total.output += day.output
+    total.reasoning += day.reasoning
+    total.cacheRead += day.cacheRead
+    total.cacheWrite += day.cacheWrite
+    total.cost += day.cost
   }
   return total
 }
@@ -145,13 +216,14 @@ export function lastRequest(
     if (message.type !== "assistant") continue
     steps++
     if (message.tokens) {
-      tokens.input += message.tokens.input
-      tokens.output += message.tokens.output
-      tokens.reasoning += message.tokens.reasoning
-      tokens.cache.read += message.tokens.cache.read
-      tokens.cache.write += message.tokens.cache.write
+      const parts = cleanTokens(message.tokens)
+      tokens.input += parts.input
+      tokens.output += parts.output
+      tokens.reasoning += parts.reasoning
+      tokens.cache.read += parts.cache.read
+      tokens.cache.write += parts.cache.write
     }
-    cost += message.cost ?? 0
+    cost += finite(message.cost)
   }
   return steps === 0 ? undefined : { tokens, cost }
 }
@@ -166,17 +238,22 @@ function head(label: string): string {
   return `${label.padEnd(7)}  `
 }
 
-/** One aligned `in/out/reas/cache/$` row, columns as wide as the bar needs. */
+/**
+ * One aligned `in/out/reas/cache/$` row. Columns are one wider than the
+ * widest `compact` value ("100.0M"), so the next label always keeps its
+ * separating space.
+ */
 function detail(tokens: Tokens, cost: number): string {
   const cache = tokens.cache.read + tokens.cache.write
-  const column = (value: number): string => compact(value).padEnd(6)
+  const column = (value: number): string => compact(value).padEnd(7)
   return `in ${column(tokens.input)}out ${column(tokens.output)}reas ${column(
     tokens.reasoning,
-  )}cache ${compact(cache).padEnd(7)}${money(cost)}`
+  )}cache ${column(cache)}${money(cost)}`
 }
 
+/** Both period numbers live in fixed columns, so every `$` sits at the same depth. */
 function period(label: string, totals: DayUsage): string {
-  return `${head(label)}${compact(dayTokens(totals))} tok  ${money(totals.cost)}`
+  return `${head(label)}${field(compact(dayTokens(totals)), 7)} tok  ${field(money(totals.cost), 8)}`
 }
 
 /**
@@ -199,9 +276,10 @@ export function usageLines(
     period("week", periodTotals(store, 7, now)),
     period("month", periodTotals(store, 30, now)),
   ]
-  const busy = Object.keys(store.days)
+  const busy = Object.keys(record(store.days))
+    .filter(isDayKey)
     .sort()
-    .map((key) => dayTokens(store.days[key]!))
+    .map((key) => dayTokens(cleanDay(record(store.days)[key])))
     .filter((total) => total > 0)
   if (busy.length > 0) rows.push(`${head("")}${sparkline(busy.slice(-10))}`)
   return rows
