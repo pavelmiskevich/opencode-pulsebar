@@ -18,6 +18,11 @@ All notable changes to this project are documented here. The format follows
   and the session screen.
 - Finishing a turn now keeps its average on screen for 30 seconds and preserves the
   `/pulsebar` history until the session changes. Turns shorter than 250 ms count too.
+- The planner now pays the cells the renderer really charges — icons, emoji, CJK and other wide
+  glyphs included — so the bar keeps one line at every width that fits it instead of wrapping to
+  a second (#27, #15). The table matches how OpenTUI itself measures a line: emoji pictographs,
+  keycaps and flags are wide, variation selectors and other invisibles cost nothing, a combining
+  mark joins its base for free, and a leading mark that would shift the text is paid for.
 
 ### Changed
 

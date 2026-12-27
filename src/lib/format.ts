@@ -115,20 +115,33 @@ export const ICON_BRANCH = "⎇"
 export const ICON_RATE = "⚡"
 export const ICON_TIME = "⏱"
 
-/** Combining marks, format characters and selectors: they ride along. */
-const INVISIBLE = /[\p{M}\p{Cf}\p{Cc}\u200B-\u200F\uFE00-\uFE0F\uFEFF]/u
+/** Non-spacing marks, invisible format characters and selectors: they ride along.
+ *  Spacing combining marks (`\p{Mc}`, e.g. Devanagari vowel signs) claim a cell of
+ *  their own, so the class is Mn+Me only — `\p{M}` as a whole would lose them.
+ *  Of `\p{Cf}` only the zero-width set the host hides stays here (word joiners,
+ *  ZWJ/ZWNJ, BOM); Arabic signs and interlinear marks claim a cell there, so
+ *  claiming one for them here can over-estimate a cell, never lose one. */
+const INVISIBLE = /[\p{Mn}\p{Me}\p{Cc}\u200B-\u200F\u2060-\u2064\u206A-\u206F\uFE00-\uFE0F\uFEFF]/u
 
 /** Emoji take two cells in the host's text measurement — ⚡ and ⏱ included,
  *  even though they are single code units and default to text art. */
 const EMOJI = /\p{Extended_Pictographic}/u
 
 /** East Asian Wide/Fullwidth blocks and the private-use area (powerline
- *  glyphs may render wide); each entry is an inclusive code-point range. */
+ *  glyphs may render wide); each entry is an inclusive code-point range. The
+ *  table mirrors the host's `string-width` measurement — every range it
+ *  charges two cells for. Contiguous families are merged and marked as
+ *  supersets: paying two cells for an unassigned code point inside one is
+ *  harmless, the reverse would wrap the bar. */
 const WIDE: ReadonlyArray<readonly [number, number]> = [
   [0x1100, 0x115f], // Hangul Jamo
+  [0x2329, 0x232a], // angle brackets (East Asian Wide in the host's table)
+  [0x2630, 0x2637], // trigrams (☰…☷)
+  [0x268a, 0x268f], // monograms and digram trigrams
   [0x2e80, 0x303e], // CJK radicals … punctuation
   [0x3041, 0x33ff], // kana … compatibility
   [0x3400, 0x4dbf], // CJK extension A
+  [0x4dc0, 0x4dff], // Yijing hexagrams
   [0x4e00, 0x9fff], // CJK unified
   [0xa000, 0xa4cf], // Yi
   [0xa960, 0xa97f], // Hangul Jamo extended A
@@ -140,7 +153,16 @@ const WIDE: ReadonlyArray<readonly [number, number]> = [
   [0xff00, 0xff60], // fullwidth forms
   [0xffe0, 0xffe6], // fullwidth signs
   [0x17000, 0x18aff], // Tangut
+  [0x18b00, 0x18df2], // Tangut components and supplements (superset)
+  [0x1aff0, 0x1afff], // Khitan Small Script vertical forms (superset)
+  [0x1b000, 0x1b122], // Kana extensions
+  [0x1b132, 0x1b169], // Khitan Small Script small letters (superset)
   [0x1b170, 0x1b2ff], // Nushu
+  [0x1d300, 0x1d356], // Tai Xuan Jing symbols
+  [0x1d360, 0x1d376], // counting rod numerals
+  [0x1f200, 0x1f251], // enclosed ideographic supplement (🈀…🉑)
+  [0x1f260, 0x1f265], // Roger Screws
+  [0x1f3fb, 0x1f3ff], // emoji skin-tone modifiers
   [0x20000, 0x2fffd], // CJK extension B and beyond
   [0x30000, 0x3fffd],
 ]
@@ -156,8 +178,22 @@ const WIDE: ReadonlyArray<readonly [number, number]> = [
  */
 export function displayWidth(text: string): number {
   let width = 0
-  for (const char of text) {
-    if (INVISIBLE.test(char)) continue
+  const cps = [...text]
+  for (let i = 0; i < cps.length; i++) {
+    const char = cps[i] ?? ""
+    if (INVISIBLE.test(char)) {
+      // A mark that opens the string has no base to ride along with: the host
+      // measures it as its own cluster charging a cell, so the bar must pay.
+      if (width === 0 && /\p{M}/u.test(char)) width += 1
+      continue
+    }
+    // A keycap (digit/#/* + optional VS16 + U+20E3) is one two-cell glyph,
+    // not a base character trailed by invisible marks.
+    if (cps[i + 1] === "\u20E3" || (cps[i + 1] === "\uFE0F" && cps[i + 2] === "\u20E3")) {
+      width += 2
+      i += cps[i + 1] === "\u20E3" ? 1 : 2
+      continue
+    }
     if (EMOJI.test(char)) {
       width += 2
       continue

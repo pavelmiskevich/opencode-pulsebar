@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { lineWidth, planSegments, plannedChildren, type PlanInput } from "../src/lib/plan.ts"
+import { lineWidth, planSegments, plannedChildren, type PlanInput, type PlanResult } from "../src/lib/plan.ts"
 
 function input(overrides: Partial<PlanInput> = {}): PlanInput {
   return {
@@ -20,6 +20,22 @@ function input(overrides: Partial<PlanInput> = {}): PlanInput {
     cachePctText: " 87%",
     ...overrides,
   }
+}
+
+/**
+ * The always-on shape the planner must never exceed: what the line costs when
+ * every optional segment is off. It is fixed here on purpose — asking the
+ * planner at the same width would let it spend the columns a sweep is testing.
+ */
+const REQUIRED_ONLY: PlanResult = {
+  dir: false,
+  branch: false,
+  diff: false,
+  time: false,
+  tokens: false,
+  cache: false,
+  limit: false,
+  meterWidth: 8,
 }
 
 test("wide terminal: every segment fits and the meter widens", () => {
@@ -108,21 +124,27 @@ test("regression #27: the screenshot's data fits one line at every terminal widt
     tokensText: "68.0K",
     cachePctText: " 87%",
   })
+  const required = lineWidth(shot, REQUIRED_ONLY)
+  let checked = 0
   for (let cols = 0; cols <= 200; cols++) {
     const plan = planSegments({ ...shot, cols })
-    const base = planSegments({ ...shot, cols, elapsed: "", branchName: undefined, dirName: undefined, tokensText: "", cachePctText: "", ctxLimitText: "" })
-    if (lineWidth(shot, base) > cols) continue // the required set alone cannot fit
+    if (required > cols) continue // the required set alone cannot fit
+    checked++
     assert.ok(lineWidth(shot, plan) <= cols, `cols=${cols} planned ${lineWidth(shot, plan)} would wrap`)
   }
+  assert.equal(checked, 201 - required, "the sweep skips nothing but widths that cannot fit")
 })
 
 test("no layout outgrows its columns: the one-line invariant for default data", () => {
+  const required = lineWidth(input(), REQUIRED_ONLY)
+  let checked = 0
   for (let cols = 0; cols <= 200; cols++) {
     const plan = planSegments(input({ cols }))
-    const base = planSegments(input({ cols, elapsed: "", diffText: "", branchName: undefined, dirName: undefined, tokensText: "", cachePctText: "", ctxLimitText: "" }))
-    if (lineWidth(input(), base) > cols) continue
+    if (required > cols) continue
+    checked++
     assert.ok(lineWidth(input(), plan) <= cols, `cols=${cols} planned ${lineWidth(input(), plan)} would wrap`)
   }
+  assert.equal(checked, 201 - required, "the sweep skips nothing but widths that cannot fit")
 })
 
 // Issue #15: at a 50-column terminal (46 after padding) the planner kept the
@@ -138,8 +160,28 @@ test("regression #15: the issue's exact input drops time at 46 columns", () => {
   assert.equal(plan.tokens, false)
   assert.equal(plan.cache, false)
   assert.equal(plan.limit, false)
-  assert.equal(plan.meterWidth, 12, "the freed columns go into the meter, 8 → 12")
+  assert.equal(plan.meterWidth, 12, "the columns freed by the dropped segments still go into the meter")
   assert.ok(lineWidth(tight, plan) <= 46, `planned ${lineWidth(tight, plan)} exceeds 46`)
+})
+
+// The meter growth #15 asks for is an ENTRY: the meter widens exactly when the
+// columns for four more cells appear. The full default data wobbles at narrow
+// widths (dropped segments free those columns), so the probe pins every segment
+// off except the branch and measures the true threshold.
+test("#15 boundary: the meter grows 8 → 12 exactly when its columns enter", () => {
+  const pin = { diffText: "", elapsed: "", tokensText: "", cachePctText: "", ctxLimitText: "", dirName: undefined, branchName: "ab" }
+  let first = -1
+  for (let cols = 0; cols <= 160; cols++) {
+    if (planSegments(input({ ...pin, cols })).meterWidth === 12) {
+      first = cols
+      break
+    }
+  }
+  assert.notEqual(first, -1, "the meter must widen at some width")
+  assert.equal(planSegments(input({ ...pin, cols: first - 1 })).meterWidth, 8, `${first - 1} is one column short`)
+  const plan = planSegments(input({ ...pin, cols: first }))
+  assert.equal(plan.meterWidth, 12)
+  assert.ok(lineWidth(input(pin), plan) <= first, `at ${first} the line measures ${lineWidth(input(pin), plan)}`)
 })
 
 test("#15 boundary: time enters exactly at the width its rendered line needs", () => {
@@ -156,6 +198,26 @@ test("#15 boundary: time enters exactly at the width its rendered line needs", (
   const plan = planSegments({ ...probe, cols: first })
   assert.equal(plan.time, true)
   assert.ok(lineWidth(probe, plan) <= first, `at ${first} the line measures ${lineWidth(probe, plan)}`)
+})
+
+test("#15 boundary: a CJK branch pays its columns at the entry, at one and the same width", () => {
+  const pin = { diffText: "", elapsed: "", tokensText: "", cachePctText: "", ctxLimitText: "", dirName: undefined }
+  const ascii = { ...pin, branchName: "ab" }
+  const cjk = { ...pin, branchName: "项目" }
+  const enters = (overrides: Partial<PlanInput>) => {
+    for (let cols = 0; cols <= 160; cols++) {
+      if (planSegments(input({ ...overrides, cols })).branch) return cols
+    }
+    return -1
+  }
+  const asciiFirst = enters(ascii)
+  const cjkFirst = enters(cjk)
+  assert.notEqual(asciiFirst, -1, "the branch must enter at some width")
+  assert.equal(cjkFirst, asciiFirst + 2, "项目 enters exactly two columns later than ab")
+  assert.equal(planSegments(input({ ...ascii, cols: cjkFirst - 1 })).branch, true, "ab is already visible one column short for 项目")
+  assert.equal(planSegments(input({ ...cjk, cols: cjkFirst - 1 })).branch, false, "项目 is not yet visible one column short")
+  const plan = planSegments(input({ ...cjk, cols: cjkFirst }))
+  assert.ok(lineWidth(input(cjk), plan) <= cjkFirst, `at ${cjkFirst} the line measures ${lineWidth(input(cjk), plan)}`)
 })
 
 test("#15 wide glyphs: a CJK branch pays columns, not characters", () => {
