@@ -38,6 +38,8 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
     }
   }
   let released = 0
+  let reportStatus: (event: { data: { sessionID: string; status: { type: string } } }) => void
+  let plannedStatus: PlanInput["status"]
   let line = ""
   const [sessionID, switchTo] = solid.createSignal("a")
   const [status, setStatus] = solid.createSignal("idle")
@@ -115,9 +117,10 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
         model: { list: read("model", () => []) },
         vcs: { info: read("branch", () => ({ branch: { current: "main" } })) },
       },
-      on: (name: string, handler: typeof delta) => {
+      on: (name: string, handler: typeof delta & typeof reportStatus) => {
         if (initialFailures.includes(name)) throw new Error(`${name} unavailable`)
         if (name === "session.text.delta") delta = handler
+        if (name === "session.status") reportStatus = handler
         return () => {}
       },
     },
@@ -138,6 +141,7 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
       ...planner,
       planSegments: (input: PlanInput) => {
         diffText = input.diffText
+        plannedStatus = input.status
         return planner.planSegments(input)
       },
     },
@@ -153,6 +157,10 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
     errors,
     fail,
     released: () => released,
+    plannedStatus: () => plannedStatus,
+    statusEvent(sessionID: string, type: string) {
+      reportStatus({ data: { sessionID, status: { type } } })
+    },
     cleared: () => cleared.mock.callCount(),
     switchTo,
     /** The uncommitted-changes text the bar is planning with right now. */
