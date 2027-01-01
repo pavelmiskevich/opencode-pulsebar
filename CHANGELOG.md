@@ -10,6 +10,7 @@ All notable changes to this project are documented here. The format follows
 
 - Host read errors during startup and updates now count once per failed read. If the cost
   is unavailable the bar shows `$0.00`. If the branch is unavailable only its label disappears.
+- When the host reports no cost, the estimate now includes reasoning tokens at the output rate.
 - The uncommitted-diff segment hides itself when the repository path is missing or unreadable,
   instead of holding a stale `+N −N`; rejected VCS requests and path reads now count toward
   the panel shutdown like every other segment. A late answer that belongs to a directory the bar

@@ -135,7 +135,8 @@ Wall time since the session was created. Precision shrinks as it grows: `45s` â†
 ### `$1.23`
 
 `session.cost()` from the host when it reports non-zero, otherwise an estimate from the model's
-price table Ã— session tokens. `$0.00` when neither is available (common with local providers).
+price table and session tokens. The estimate charges reasoning tokens at the output rate.
+The bar shows `$0.00` when neither source is available (common with local providers).
 
 ## Refresh cadence
 

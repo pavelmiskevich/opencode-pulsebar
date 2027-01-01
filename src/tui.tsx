@@ -31,7 +31,7 @@ import {
 } from "./lib/rate.ts"
 import { planSegments, type PlanResult, type PlanStatus } from "./lib/plan.ts"
 import { pushTurn, statsLines } from "./lib/stats.ts"
-import { cacheHit, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
+import { cacheHit, estimateCost, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
 
 type Ctx = Plugin.Context
 type Theme = Ctx["theme"]
@@ -215,17 +215,10 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const cost = guarded("cost", () => {
     const value = sessionID()
     const direct = value ? props.ctx.data.session.cost(value) : 0
-    if (direct > 0) return direct
+    if (Number.isFinite(direct) && direct > 0) return direct
     const pool = tokens()
     const prices = model()?.cost?.[0]
-    if (!pool || !prices) return 0
-    return (
-      (pool.input * prices.input +
-        pool.output * prices.output +
-        pool.cache.read * prices.cache.read +
-        pool.cache.write * prices.cache.write) /
-      1_000_000
-    )
+    return pool && prices ? estimateCost(pool, prices) : 0
   })
 
   // Host events carry "idle" | "retry" | "busy"; the retry flag is held here.
