@@ -71,10 +71,10 @@ How it is measured:
   characters that streamed, per **model and variant**: an exponential moving average (40%), starting
   at 4 chars/token, ignoring ratios outside `0.5…20` (a step with no usage or no text teaches
   nothing). Switch models mid-session and each keeps its own coefficient.
-- **Settled average.** `output tokens of the turn / time the model was actually generating`. The
-  turn is the assistant steps after the last user message; sampling windows that carried no text —
-  waiting on a shell command, an edit, a permission prompt — are excluded from the denominator, so
-  a minute-long tool run does not deflate the figure.
+- **Settled average.** The bar divides the increase in output tokens by active generation time.
+  It records each assistant message's token count when measurement starts. If you join a running
+  session, earlier output is excluded. Windows without text, such as time spent waiting for a
+  tool or a permission prompt, do not count toward generation time.
 - **Resume.** A new turn replaces the settled number with a live one on the spot; nothing has to
   time out first.
 - **Back to rest.** The settled number holds for 30 seconds, then fades by half each second and

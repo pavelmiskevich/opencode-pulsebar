@@ -21,6 +21,7 @@ import {
   observeWindow,
   observedCharsPerToken,
   openTurn,
+  outputGrowth,
   sampleRate,
   turnAverage,
   updateRate,
@@ -262,11 +263,17 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   let activeTurn: Turn | undefined
   let calibratedStep = ""
 
-  /**
-   * Whether a turn is being measured. `turnOutput` reads it so a turn cannot
-   * claim steps that were created before we noticed it.
-   */
-  const [measuring, setMeasuring] = createSignal(false)
+  // Copy the counters because the host may update messages in place.
+  let baseline: Map<string, number> | undefined
+  const outputSnapshot = () => run("messages", () => {
+    const list = messages()
+    if (!list) return undefined
+    const snapshot = new Map<string, number>()
+    for (const item of list) {
+      if (item.type === "assistant") snapshot.set(item.id, item.tokens?.output ?? 0)
+    }
+    return snapshot
+  })
 
   /** Key of the model we are talking to; unknown yet means the default ratio. */
   const currentKey = () => {
@@ -291,7 +298,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const openTurnIfNeeded = (stamp: number) => {
     if (activeTurn) return
     activeTurn = openTurn(stamp)
-    setMeasuring(true)
+    baseline = outputSnapshot()
   }
 
   /** Turn averages of this session, newest last: the window the dialog reads. */
@@ -302,10 +309,10 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     const turn = activeTurn
     if (!turn) return { now: stamp, instant, active: false } satisfies RateInput
     // Read the usage of the finished turn before its window is closed.
-    const output = turnOutput() ?? 0
+    const output = outputGrowth(baseline, outputSnapshot())
     const average = turnAverage(turn, output, ratio())
     activeTurn = undefined
-    setMeasuring(false)
+    baseline = undefined
     if (average !== undefined) setTurns((prev) => pushTurn(prev, average))
     return { now: stamp, instant, active: false, average, turnEnded: average !== undefined } satisfies RateInput
   }
@@ -321,29 +328,6 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     setRateValue((prev) => updateRate(prev, settledInput(stamp, instant)))
   }
 
-  /**
-   * Output tokens reported for the current turn: every assistant step after
-   * the last user message. Anchored on the message list, not on the clock, so
-   * a step that was created before we noticed the turn is not lost.
-   */
-  const turnOutput = guarded("messages", () => {
-    if (!measuring()) return 0
-    const list = messages() ?? []
-    let from = 0
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i].type === "user") {
-        from = i + 1
-        break
-      }
-    }
-    let total = 0
-    for (let i = from; i < list.length; i++) {
-      const item = list[i]
-      if (item.type === "assistant") total += item.tokens?.output ?? 0
-    }
-    return total
-  })
-
   // Handle both edges together. Only a session change discards history, and
   // entering an already running session starts a turn before the first tick.
   createEffect(
@@ -355,7 +339,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
           chars = 0
           stepChars = 0
           windowAt = stamp
-          setMeasuring(false)
+          baseline = undefined
           setTurns([])
           setRateValue(INITIAL_RATE)
           if (!active) return

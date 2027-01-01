@@ -32,7 +32,8 @@ All notable changes to this project are documented here. The format follows
   guessing for models that tokenize differently.
 - The per-turn average divides output tokens by the time the model actually generated: sampling
   windows that carried no text — shell commands, edits, permission waits — are left out, so a
-  tool-heavy turn is no longer scored as a slow one.
+  tool-heavy turn is no longer scored as a slow one. Only output added after measurement
+  starts counts, including when joining a running session.
 
 ### Added
 
