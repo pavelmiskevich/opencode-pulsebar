@@ -2,6 +2,54 @@ import { strict as assert } from "node:assert"
 import { test } from "node:test"
 import { mount } from "./tui-host.ts"
 
+test("changing repositories clears the diff immediately and ignores out-of-order answers", async (t) => {
+  const bar = mount(t)
+  bar.changes(1, 1)
+  t.mock.timers.tick(1_000)
+  await bar.settle()
+  assert.equal(bar.diffText(), "+1 −1")
+  bar.holdVcs()
+  bar.changes(9, 9)
+  t.mock.timers.tick(5_000)
+  bar.changes(2, 3)
+  bar.moveTo("/other")
+  assert.equal(bar.diffText(), "")
+  assert.equal(bar.reads.get("diff"), 3)
+  await bar.settle()
+  assert.equal(bar.diffText(), "+2 −3")
+  bar.resolveVcs()
+  await bar.settle()
+  assert.equal(bar.diffText(), "+2 −3")
+  bar.noRepo()
+  assert.equal(bar.diffText(), "")
+})
+
+test("returning to the same directory ignores a rejection from the first visit", async (t) => {
+  const bar = mount(t)
+  bar.holdVcs()
+  t.mock.timers.tick(1_000)
+  bar.moveTo("/other")
+  bar.changes(4, 1)
+  bar.moveTo("/project")
+  await bar.settle()
+  bar.rejectVcs()
+  await bar.settle()
+  assert.equal(bar.diffText(), "+4 −1")
+  assert.deepEqual(bar.errors, [])
+  bar.fail(["cost", "branch"])
+  assert.equal(bar.released(), 0)
+})
+
+test("the home screen suspends VCS polling until a session is visible", async (t) => {
+  const bar = mount(t)
+  bar.switchTo("")
+  t.mock.timers.tick(15_000)
+  assert.equal(bar.reads.get("diff") ?? 0, 0)
+  bar.switchTo("b")
+  assert.equal(bar.reads.get("diff"), 1)
+  await bar.settle()
+})
+
 for (const ms of [100, 750]) {
   test(`a ${ms} ms turn refreshes immediately and restarts the five-second interval`, async (t) => {
     const bar = mount(t)
