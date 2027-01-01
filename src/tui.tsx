@@ -174,7 +174,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         input: tokens.input,
         output: tokens.output,
         reasoning: tokens.reasoning,
-        cache: { read: tokens.cache.read, write: tokens.cache.write },
+        cache: { read: tokens.cache?.read ?? 0, write: tokens.cache?.write ?? 0 },
       },
     }
   })

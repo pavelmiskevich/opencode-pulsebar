@@ -10,11 +10,17 @@ export const ZERO_TOKENS: Tokens = { input: 0, output: 0, reasoning: 0, cache: {
 
 /** All tokens involved: prompt + cache + completion + reasoning. */
 export function sumTokens(tokens: Tokens): number {
-  return tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write
+  return count(tokens.input) + count(tokens.output) + count(tokens.reasoning) +
+    count(tokens.cache?.read) + count(tokens.cache?.write)
+}
+
+function count(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0
 }
 
 /** Cache hit rate: share of the prompt side that was served from cache, in percent. */
 export function cacheHit(tokens: Tokens): number {
-  const prompt = tokens.input + tokens.cache.read + tokens.cache.write
-  return prompt > 0 ? Math.round((tokens.cache.read / prompt) * 100) : 0
+  const read = count(tokens.cache?.read)
+  const prompt = count(tokens.input) + read + count(tokens.cache?.write)
+  return prompt > 0 ? Math.round((read / prompt) * 100) : 0
 }

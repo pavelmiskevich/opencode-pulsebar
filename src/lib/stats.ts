@@ -4,7 +4,7 @@
  * the window is passed in and a new one is returned, so the caller owns the
  * state and the tests stay deterministic.
  */
-import { field, rateMark } from "./format.ts"
+import { field, fmtRate } from "./format.ts"
 import type { RatePhase } from "./rate.ts"
 
 /** How many finished turns a figure is computed over. */
@@ -83,7 +83,7 @@ export function statsLines(
   const stats = speedStats(window)
   if (!stats) return ["No finished turns measured yet."]
   const line = (label: string, value: number, phase: RatePhase) =>
-    `${label.padEnd(6)}${rateMark(value, phase)}${field(Math.max(0, Math.round(value)), 4)} t/s`
+    `${label.padEnd(6)}${fmtRate(value, phase, 4)}`
   return [
     line("now", current.value, current.phase),
     line("avg", stats.avg, "idle"),

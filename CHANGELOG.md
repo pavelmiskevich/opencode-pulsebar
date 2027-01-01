@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Invalid time, speed and meter readings keep their zero shapes. Missing token counters
+  no longer invalidate the rest of the usage totals.
 - Host read errors during startup and updates now count once per failed read. If the cost
   is unavailable the bar shows `$0.00`. If the branch is unavailable only its label disappears.
 - The uncommitted-diff segment hides itself when the repository path is missing or unreadable,

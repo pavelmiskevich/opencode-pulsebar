@@ -17,3 +17,12 @@ test("cacheHit: share of the prompt served from cache", () => {
   // cache writes belong to the prompt side too
   assert.equal(cacheHit({ input: 25, output: 0, reasoning: 0, cache: { read: 50, write: 25 } }), 50)
 })
+
+test("partial host data keeps the usable pools", () => {
+  const partial = { input: 20, output: 10 } as typeof ZERO_TOKENS
+  assert.equal(sumTokens(partial), 30)
+  assert.equal(cacheHit(partial), 0)
+  const pool = { input: 5, output: NaN, reasoning: Infinity, cache: { read: 5, write: NaN } }
+  assert.equal(sumTokens(pool), 10)
+  assert.equal(cacheHit(pool), 50)
+})
