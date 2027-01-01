@@ -14,6 +14,8 @@ All notable changes to this project are documented here. The format follows
   instead of holding a stale `+N −N`; rejected VCS requests and path reads now count toward
   the panel shutdown like every other segment. A late answer that belongs to a directory the bar
   left behind, or that arrives after the panel stopped, is dropped instead of shown or counted.
+- The diff refreshes as soon as a turn finishes, even between ticks. If a request is still
+  running, the bar queues one follow-up.
 - Typing `/pulsebar` now opens speed statistics from the prompt on both the home screen
   and the session screen.
 - Finishing a turn now keeps its average on screen for 30 seconds and preserves the
