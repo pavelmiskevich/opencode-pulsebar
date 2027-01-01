@@ -29,7 +29,8 @@ All notable changes to this project are documented here. The format follows
   a settled number immediately instead of waiting for it to fade.
 - Chars-per-token is calibrated from the usage each completed step reports, per model and variant
   (starts at 4, ignores steps without usage and impossible ratios), so the live number stops
-  guessing for models that tokenize differently.
+  guessing for models that tokenize differently. Text is matched by message ID. A new model or
+  variant uses its own ratio even before it reports usage.
 - The per-turn average divides output tokens by the time the model actually generated: sampling
   windows that carried no text — shell commands, edits, permission waits — are left out, so a
   tool-heavy turn is no longer scored as a slow one.
