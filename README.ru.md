@@ -14,7 +14,7 @@
 [GPT-5/codex] ▰▰▰▰▰▰▱▱  62% ⚡ ~ 62 t/s $1.23
 ```
 
-> This page in English: [README.md](./README.md)
+> This page in English: [README.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/README.md)
 
 ## Чем отличается
 
@@ -82,8 +82,8 @@ opencode plugin add opencode-pulsebar@latest
 | `⏱ 3m 07s` | Время жизни сессии |
 | `$1.23` | Стоимость сессии (отчётная или оценка по ценам токенов) |
 
-Подробности: [docs/MANUAL.ru.md](./docs/MANUAL.ru.md) · Изменения: [CHANGELOG.md](./CHANGELOG.md)
-(источник истины — английский) · Вклад: [CONTRIBUTING.md](./CONTRIBUTING.md)
+Подробности: [docs/MANUAL.ru.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/docs/MANUAL.ru.md) · Изменения: [CHANGELOG.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/CHANGELOG.md)
+(источник истины — английский) · Вклад: [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/CONTRIBUTING.md)
 
 ## Статистика скорости по клику
 
@@ -119,7 +119,7 @@ npm test
 ```
 
 Точка входа плагина — `src/tui.tsx` (экспорт `./tui`); тестируемая логика в `src/lib/`.
-См. [CONTRIBUTING.md](./CONTRIBUTING.md).
+См. [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/CONTRIBUTING.md).
 
 ## Роадмап
 
@@ -128,8 +128,8 @@ npm test
 - Далее по плану: JSON-конфиг (глобальный + проектный) с валидацией и warning-тостом, свои
   палитры и исключение сегментов, счётчик запущенных шеллов, мультивыбор слота.
 
-Идеи и PR приветствуются — см. [CONTRIBUTING.md](./CONTRIBUTING.md).
+Идеи и PR приветствуются — см. [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/CONTRIBUTING.md).
 
 ## Лицензия
 
-[MIT](./LICENSE) © Pavel Miskevich
+[MIT](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/LICENSE) © Pavel Miskevich
