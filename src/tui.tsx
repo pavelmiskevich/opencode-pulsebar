@@ -257,10 +257,9 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const [calibration, setCalibration] = createSignal<CalibrationMap>({})
 
   let chars = 0 // characters since the sampling window opened
-  let stepChars = 0 // characters since the last calibrated step
+  let sample: { id: string; chars: number } | undefined
   let windowAt = Date.now()
   let activeTurn: Turn | undefined
-  let calibratedStep = ""
 
   /**
    * Whether a turn is being measured. `turnOutput` reads it so a turn cannot
@@ -269,10 +268,11 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const [measuring, setMeasuring] = createSignal(false)
 
   /** Key of the model we are talking to; unknown yet means the default ratio. */
-  const currentKey = () => {
-    const current = step()
-    return current ? modelKey(current.providerID, current.modelID, current.variant) : undefined
-  }
+  const currentKey = guarded("calibration", () => {
+    const current = messages()?.findLast((item) => item.type === "assistant")
+    if (current?.type !== "assistant") return undefined
+    return modelKey(current.model.providerID, current.model.id, current.model.variant)
+  })
   const ratio = () => {
     const key = currentKey()
     return key ? charsPerTokenFor(calibration(), key) : CHARS_PER_TOKEN
@@ -353,7 +353,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         if (!previous || id !== previous[0]) {
           activeTurn = undefined
           chars = 0
-          stepChars = 0
+          sample = undefined
           windowAt = stamp
           setMeasuring(false)
           setTurns([])
@@ -371,7 +371,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // the tokens the provider says it produced, per model/variant.
   const completedStep = guarded("calibration", () => {
     const last = messages()?.findLast(
-      (item) => item.type === "assistant" && (item.tokens?.output ?? 0) > 0 && !!item.time?.completed,
+      (item) => item.type === "assistant" && item.time?.completed != null,
     )
     return last && last.type === "assistant" ? last : undefined
   })
@@ -379,12 +379,9 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   createEffect(() => {
     try {
       const done = completedStep()
-      if (!done) return
-      const id = `${done.id ?? ""}`
-      if (id && id === calibratedStep) return
-      calibratedStep = id
-      const measured = stepChars
-      stepChars = 0
+      if (!done || !sample || sample.id !== done.id) return
+      const measured = sample.chars
+      sample = undefined
       const output = done.tokens?.output ?? 0
       if (observedCharsPerToken(measured, output) === undefined) return
       const key = modelKey(done.model.providerID, done.model.id, done.model.variant)
@@ -401,7 +398,9 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         if (!value || event.data.sessionID !== value) return
         const length = event.data.delta.length
         chars += length
-        stepChars += length
+        const id = event.data.assistantMessageID
+        if (!sample || sample.id !== id) sample = { id, chars: 0 }
+        sample.chars += length
       })
     }),
   )
