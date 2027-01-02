@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { compact, duration, effortLabel, field, fmtModel, fmtRate, meter, money } from "../src/lib/format.ts"
+import { compact, displayWidth, duration, effortLabel, field, fmtModel, fmtRate, meter, money } from "../src/lib/format.ts"
 
 test("compact: plain numbers below 1000", () => {
   assert.equal(compact(0), "0")
@@ -126,4 +126,78 @@ test("fmtModel: default, empty and missing variants add nothing", () => {
   assert.equal(fmtModel("GPT-5", "default"), "GPT-5")
   assert.equal(fmtModel("GPT-5", ""), "GPT-5")
   assert.equal(fmtModel("GPT-5", undefined), "GPT-5")
+})
+
+test("displayWidth: emoji and wide glyphs cost the cells the host renderer gives them", () => {
+  assert.equal(displayWidth(""), 0)
+  assert.equal(displayWidth("Qwen3.8-Flash-Next (local)"), 26)
+  assert.equal(displayWidth("⚡"), 2) // one code unit, two columns — the .length lie
+  assert.equal(displayWidth("⏱"), 2)
+  assert.equal(displayWidth("📁"), 2)
+  assert.equal(displayWidth("⚡️"), 2) // a variation selector adds nothing
+  assert.equal(displayWidth("⎇"), 1) // ambiguous width reads narrow, as the host does
+  assert.equal(displayWidth("●"), 1)
+  assert.equal(displayWidth("▰▰▰▰▰▱▱▱"), 8)
+  assert.equal(displayWidth("−3"), 2)
+  assert.equal(displayWidth("é"), 1)
+  assert.equal(displayWidth("ф"), 1)
+  assert.equal(displayWidth("漢字"), 4)
+  assert.equal(displayWidth("项目"), 4) // the branch name from issue #15: 2 characters, 4 columns
+  assert.equal(displayWidth("ｆｕｌｌ"), 8)
+})
+
+test("displayWidth: never narrower than the sequence it renders as", () => {
+  assert.ok(displayWidth("👍🏽") >= 2) // skin-tone modifier: overcounting is safe, under is not
+  assert.ok(displayWidth("👨‍👩‍👧") >= 2)
+  assert.equal(displayWidth("x‍y"), 2) // the joiner itself claims no cell
+})
+
+// The reviewer's edge cases: narrowing \p{M} to Mn+Me keeps spacing combining
+// marks (which take a cell), a keycap is one two-cell glyph, and two East Asian
+// Wide ranges were missing from the table.
+test("displayWidth: spacing combining marks ride along, not disappear", () => {
+  assert.equal(displayWidth("\u0915\u093E"), 2) // Devanagari KA + AA vowel sign (Mc): two cells
+  assert.equal(displayWidth("é"), 1) // a non-spacing mark (Mn) still costs nothing
+})
+
+test("displayWidth: a keycap sequence is one two-cell glyph", () => {
+  assert.equal(displayWidth("1️⃣"), 2) // base + VS16 + combining enclosing keycap
+  assert.equal(displayWidth("#️⃣"), 2)
+  assert.equal(displayWidth("1"), 1) // without the keycap the digit stays one cell
+})
+
+test("displayWidth: East Asian Wide ranges the table was missing", () => {
+  assert.equal(displayWidth("〈〉"), 4) // U+2329–U+232A angle brackets
+  assert.equal(displayWidth("🈀"), 2) // U+1F200, start of the ideographic supplement block
+  assert.equal(displayWidth("🉑"), 2) // U+1F251, its end
+})
+
+// The rest of the host's two-cell table (checked code point by code point
+// against the `string-width` the host itself bundles): the bar must never
+// plan fewer cells than the renderer will charge.
+test("displayWidth: every wide block the host charges two cells for", () => {
+  assert.equal(displayWidth("☰☷"), 4) // trigrams U+2630–U+2637
+  assert.equal(displayWidth("⚊"), 2) // monogram U+268A
+  assert.equal(displayWidth("䷀"), 2) // Yijing hexagram U+4DC0
+  assert.equal(displayWidth("\u{1AFF0}"), 2) // Khitan vertical form U+1AFF0
+  assert.equal(displayWidth("𛀀"), 2) // Kana extension U+1B000
+  assert.equal(displayWidth("𝍠"), 2) // counting rod U+1D360
+  assert.equal(displayWidth("🏻"), 2) // skin-tone modifier U+1F3FB
+})
+
+// Format characters the host does not hide claim a cell; the zero-width ones
+// (word joiners, ZWJ/ZWNJ, BOM) stay free.
+test("displayWidth: visible format characters pay, invisible ones ride", () => {
+  assert.equal(displayWidth("؀x"), 2) // U+0600 Arabic sign: the host charges a cell
+  assert.equal(displayWidth("x‍y"), 2) // ZWJ still costs nothing between letters
+  assert.equal(displayWidth("x﻿y"), 2) // BOM still costs nothing
+})
+
+// A combining mark that opens the string has no base to attach to. For marks
+// outside the host's free set (Hebrew points, Indic vowels) the host measures
+// its own cluster charging a cell; for the free ones we over-pay one cell,
+// which never wraps the bar.
+test("displayWidth: a leading combining mark claims a cell", () => {
+  assert.equal(displayWidth("ְx"), 2) // U+05B0 Hebrew point: the host charges it a cell
+  assert.equal(displayWidth("́x"), 2) // U+0301 the host leaves free alone — one cell over is safe
 })
