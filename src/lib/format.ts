@@ -152,10 +152,10 @@ const WIDE: ReadonlyArray<readonly [number, number]> = [
   [0xfe30, 0xfe6f], // compatibility forms
   [0xff00, 0xff60], // fullwidth forms
   [0xffe0, 0xffe6], // fullwidth signs
-  [0x17000, 0x18aff], // Tangut
-  [0x18b00, 0x18df2], // Tangut components and supplements (superset)
+  [0x16fe0, 0x16ff6], // ideographic symbols and punctuation
+  [0x17000, 0x191d2], // Tangut, Khitan and Tangut Components Supplement (superset)
   [0x1aff0, 0x1afff], // Khitan Small Script vertical forms (superset)
-  [0x1b000, 0x1b122], // Kana extensions
+  [0x1b000, 0x1b128], // Kana extensions
   [0x1b132, 0x1b169], // Khitan Small Script small letters (superset)
   [0x1b170, 0x1b2ff], // Nushu
   [0x1d300, 0x1d356], // Tai Xuan Jing symbols
@@ -184,7 +184,10 @@ export function displayWidth(text: string): number {
     if (INVISIBLE.test(char)) {
       // A mark that opens the string has no base to ride along with: the host
       // measures it as its own cluster charging a cell, so the bar must pay.
-      if (width === 0 && /\p{M}/u.test(char)) width += 1
+      if (width === 0 && /\p{M}/u.test(char)) {
+        const cp = char.codePointAt(0) ?? 0
+        width += WIDE.some(([lo, hi]) => cp >= lo && cp <= hi) ? 2 : 1
+      }
       continue
     }
     // A keycap (digit/#/* + optional VS16 + U+20E3) is one two-cell glyph,
