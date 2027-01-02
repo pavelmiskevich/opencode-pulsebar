@@ -75,7 +75,8 @@ How it is measured:
 - **Settled average.** The bar divides the increase in output tokens by active generation time.
   It records each assistant message's token count when measurement starts. If you join a running
   session, earlier output is excluded. Windows without text, such as time spent waiting for a
-  tool or a permission prompt, do not count toward generation time.
+  tool or a permission prompt, do not count toward generation time. If the final message list
+  omits a step that streamed text, the bar estimates the whole turn from measured characters.
 - **Resume.** A new turn replaces the settled number with a live one on the spot; nothing has to
   time out first.
 - **Idle.** With no new text or final average, the estimate halves every second. A final

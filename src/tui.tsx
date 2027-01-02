@@ -253,6 +253,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
 
   // Copy the counters because the host may update messages in place.
   let baseline: Map<string, number> | undefined
+  const streamedSteps = new Set<string>()
   const outputSnapshot = () => run("messages", () => {
     const list = messages()
     if (!list) return undefined
@@ -298,8 +299,9 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     const turn = activeTurn
     if (!turn) return { now: stamp, instant, active: false } satisfies RateInput
     // Read the usage of the finished turn before its window is closed.
-    const output = outputGrowth(baseline, outputSnapshot())
+    const output = outputGrowth(baseline, outputSnapshot(), streamedSteps)
     const average = turnAverage(turn, output, ratio())
+    streamedSteps.clear()
     activeTurn = undefined
     baseline = undefined
     if (average !== undefined) setTurns((prev) => pushTurn(prev, average))
@@ -329,6 +331,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
           sample = undefined
           windowAt = stamp
           baseline = undefined
+          streamedSteps.clear()
           setTurns([])
           setRateValue(INITIAL_RATE)
           if (!active) return
@@ -372,6 +375,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         const length = event.data.delta.length
         chars += length
         const id = event.data.assistantMessageID
+        if (activeTurn) streamedSteps.add(id)
         if (!sample || sample.id !== id) sample = { id, chars: 0 }
         sample.chars += length
       })
