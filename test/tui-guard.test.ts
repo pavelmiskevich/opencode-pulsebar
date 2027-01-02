@@ -110,6 +110,7 @@ test("a late diff answer for a left-behind repository never reaches the bar", as
   bar.holdVcs()
   bar.changes(3, 1)
   t.mock.timers.tick(5_000)
+  bar.changes(0, 0)
   bar.moveTo("/other")
   bar.resolveVcs()
   await bar.settle()
@@ -122,6 +123,7 @@ test("a dropped late answer leaves the next refresh working", async (t) => {
   bar.holdVcs()
   bar.changes(3, 1)
   t.mock.timers.tick(5_000)
+  bar.changes(0, 0)
   bar.moveTo("/other")
   bar.resolveVcs()
   await bar.settle()
@@ -178,6 +180,18 @@ test("shutdown during synchronous slot registration still releases the slot", (t
   assert.equal(bar.released(), 1)
   assert.equal(bar.errors.length, 4)
 })
+
+for (const intervening of [false, true]) {
+  test(`a segment logs again after five minutes of quiet (other failure: ${intervening})`, (t) => {
+    const bar = mount(t, "cost")
+    bar.fail([])
+    t.mock.timers.tick(300_001)
+    if (intervening) bar.fail(["branch"])
+    bar.fail(["cost"])
+    assert.equal(bar.errors.filter((line) => line.includes("cost unavailable")).length, 2)
+    assert.equal(bar.released(), 0)
+  })
+}
 
 test("a failure older than five minutes does not count toward shutdown", (t) => {
   const bar = mount(t, "cost")

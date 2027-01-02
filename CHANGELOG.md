@@ -10,16 +10,29 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- Invalid time, speed and meter readings keep their zero shapes. Missing token counters
+  no longer invalidate the rest of the usage totals.
 - Host read errors during startup and updates now count once per failed read. If the cost
   is unavailable the bar shows `$0.00`. If the branch is unavailable only its label disappears.
+- When the host reports no cost, the estimate now includes reasoning tokens at the output rate.
 - The uncommitted-diff segment hides itself when the repository path is missing or unreadable,
   instead of holding a stale `+N −N`; rejected VCS requests and path reads now count toward
   the panel shutdown like every other segment. A late answer that belongs to a directory the bar
   left behind, or that arrives after the panel stopped, is dropped instead of shown or counted.
+- The diff refreshes as soon as a turn finishes, even between ticks. If a request is still
+  running, the bar queues one follow-up.
+- Changing directories clears the diff and starts a fresh request immediately. VCS polling
+  pauses on the home screen.
 - Typing `/pulsebar` now opens speed statistics from the prompt on both the home screen
   and the session screen.
+- Switching sessions clears the previous session's retry indicator.
 - Finishing a turn now keeps its average on screen for 30 seconds and preserves the
   `/pulsebar` history until the session changes. Turns shorter than 250 ms count too.
+- The planner now pays the cells the renderer really charges — icons, emoji, CJK and other wide
+  glyphs included — so the bar keeps one line at every width that fits it instead of wrapping to
+  a second (#27, #15). The table matches how OpenTUI itself measures a line: emoji pictographs,
+  keycaps and flags are wide, variation selectors and other invisibles cost nothing, a combining
+  mark joins its base for free, and a leading mark that would shift the text is paid for.
 
 ### Changed
 
@@ -31,15 +44,18 @@ All notable changes to this project are documented here. The format follows
   a settled number immediately instead of waiting for it to fade.
 - Chars-per-token is calibrated from the usage each completed step reports, per model and variant
   (starts at 4, ignores steps without usage and impossible ratios), so the live number stops
-  guessing for models that tokenize differently.
+  guessing for models that tokenize differently. Text is matched by message ID. A new model or
+  variant uses its own ratio even before it reports usage.
 - The per-turn average divides output tokens by the time the model actually generated: sampling
   windows that carried no text — shell commands, edits, permission waits — are left out, so a
-  tool-heavy turn is no longer scored as a slow one.
+  tool-heavy turn is no longer scored as a slow one. Only output added after measurement
+  starts counts, including when joining a running session.
 
 ### Added
 
 - Resilience: every segment computes behind a guard — a throw hides only that segment (the line
-  keeps its shape with fixed fallbacks) and logs its reason once; 3 segment failures within
+  keeps its shape with fixed fallbacks) and logs its reason once until the segment goes more
+  than five minutes without failing. Three segment failures within
   5 minutes stop all timers and release the footer slot. Hot reload retires the previous instance
   (line and timers) synchronously before the new one claims the slot, so a reload cannot duplicate
   the bar.

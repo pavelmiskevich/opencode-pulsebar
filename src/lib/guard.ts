@@ -14,10 +14,13 @@ export const TICK_IDLE_MS = 1_000
 
 export type Failure = { name: string; at: number; reason: string }
 
+function recent(item: Failure, now: number): boolean {
+  return item.at >= now - FAILURE_WINDOW_MS
+}
+
 /** Append a failure, first dropping the entries that fell out of the window. */
 export function recordFailure(failures: readonly Failure[], failure: Failure): Failure[] {
-  const floor = failure.at - FAILURE_WINDOW_MS
-  const kept = failures.filter((item) => item.at >= floor)
+  const kept = failures.filter((item) => recent(item, failure.at))
   return [...kept, failure]
 }
 
@@ -26,9 +29,9 @@ export function isDown(failures: readonly Failure[]): boolean {
   return failures.length >= FAILURE_LIMIT
 }
 
-/** The first reason a segment gave; later failures of the same one stay quiet. */
-export function reasonFor(failures: readonly Failure[], name: string): string | undefined {
-  return failures.find((item) => item.name === name)?.reason
+/** First reason for this segment within the same window used for shutdown. */
+export function reasonFor(failures: readonly Failure[], name: string, now: number): string | undefined {
+  return failures.find((item) => item.name === name && recent(item, now))?.reason
 }
 
 /** Interval for the adaptive tick: 4 Hz while a turn streams, 1 Hz idle. */

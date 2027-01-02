@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { tickIntervalMs } from "../src/lib/guard.ts"
 import {
   CALIBRATION_MAX,
   CALIBRATION_MIN,
@@ -46,8 +47,14 @@ test("smoothRate: pulls the previous value toward the sample at 40%", () => {
   assert.equal(smoothRate(40, 100, true), 64)
 })
 
-test("smoothRate: while active with no new characters the value drifts toward zero", () => {
-  assert.equal(smoothRate(100, 0, true), 60)
+test("one second of active silence retains 60% per 250 ms tick", () => {
+  let value = 100
+  const samples = []
+  for (let ms = 0; ms < 1_000; ms += tickIntervalMs(true)) {
+    value = smoothRate(value, 0, true)
+    samples.push(Number(value.toFixed(2)))
+  }
+  assert.deepEqual(samples, [60, 36, 21.6, 12.96])
 })
 
 test("smoothRate: idle fades by half each tick instead of snapping to zero", () => {
