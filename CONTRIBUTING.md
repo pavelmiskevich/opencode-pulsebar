@@ -41,6 +41,16 @@ Point a scratch config at the working tree instead of publishing:
 
 Restart the TUI (plugin lists load at startup).
 
+## Release checks
+
+Before tagging a release, compare the version in `package.json` with both the top-level version
+and the root package version in `package-lock.json`. Point both READMEs at the release tag
+(`blob/v<version>/`) so installed packages keep their matching docs. Run `npm pack --dry-run --ignore-scripts`
+on the release commit. Expect only `src/`, both READMEs, `LICENSE` and `package.json`.
+
+After publishing, open the npm package page and follow the link to the Russian README.
+From each README, check the manual, changelog and contribution links outside a local clone.
+
 ## Ideas worth taking
 
 Check the open issues — several are scoped and labelled. If you want a different approach, open a

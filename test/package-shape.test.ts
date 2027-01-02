@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url"
 
 const root = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as {
+  version: string
   exports: Record<string, string>
 }
 
@@ -19,6 +20,26 @@ test("package exports a root entry so the host instantiates the plugin", () => {
   const entry = pkg.exports?.["."]
   assert.equal(typeof entry, "string", 'exports["."] must be a path')
   assert.ok(existsSync(path.join(root, entry)), `root entry ${entry} must exist`)
+})
+
+test("both root versions in the lockfile match the package", () => {
+  const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8"))
+  assert.equal(lock.version, pkg.version)
+  assert.equal(lock.packages[""].version, pkg.version)
+})
+
+test("package readers can reach the other language and documentation on GitHub", () => {
+  const base = `https://github.com/pavelmiskevich/opencode-pulsebar/blob/v${pkg.version}/`
+  for (const suffix of ["", ".ru"]) {
+    const readme = readFileSync(path.join(root, `README${suffix}.md`), "utf8")
+    const other = suffix ? "README.md" : "README.ru.md"
+    for (const file of [other, `docs/MANUAL${suffix}.md`, "CHANGELOG.md", "CONTRIBUTING.md"]) {
+      assert.ok(readme.includes(`](${base}${file})`), file)
+      assert.ok(existsSync(path.join(root, file)), file)
+    }
+    assert.doesNotMatch(readme, /\]\(\.\//)
+    assert.doesNotMatch(readme, /opencode-pulsebar\/blob\/main\//)
+  }
 })
 
 test("package exports the tui entry at the documented subpath", () => {

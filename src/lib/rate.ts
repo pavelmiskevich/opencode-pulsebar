@@ -106,8 +106,29 @@ export function observeWindow(turn: Turn, from: number, to: number, chars: numbe
   }
 }
 
+/** Only output observed during this measurement belongs in its numerator. */
+export function outputGrowth(
+  before: ReadonlyMap<string, number> | undefined,
+  after: ReadonlyMap<string, number> | undefined,
+  streamedSteps: ReadonlySet<string>,
+): number | undefined {
+  if (!before || !after) return undefined
+  // A partial list can still report a positive subtotal. Fall back to the
+  // measured text if even one streamed step is missing from the final list.
+  for (const id of streamedSteps) {
+    if (!after.has(id)) return undefined
+  }
+  let total = 0
+  for (const [id, count] of after) {
+    // Older history may load after a running session becomes visible.
+    if (!before.has(id) && !streamedSteps.has(id)) continue
+    total += Math.max(0, count - (before.get(id) ?? 0))
+  }
+  return total
+}
+
 /**
- * Average tokens/second for a finished turn. Usage of the last step wins;
+ * Average tokens/second for a finished turn. Observed output growth wins;
  * without a usage report the calibrated character count is the fallback.
  */
 export function turnAverage(turn: Turn, outputTokens: number | undefined, charsPerToken: number): number | undefined {

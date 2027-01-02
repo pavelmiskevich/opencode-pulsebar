@@ -1,6 +1,6 @@
 {
   "name": "opencode-pulsebar",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Adaptive one-line status bar for the OpenCode TUI: model/variant, context meter, live token speed, uncommitted diff, branch and cost — auto-fits any terminal width, zero config.",
   "type": "module",
   "license": "MIT",

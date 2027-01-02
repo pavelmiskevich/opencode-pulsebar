@@ -2,7 +2,7 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js"
 import { useTerminalDimensions } from "@opentui/solid"
 import { Plugin } from "@opencode/plugin/tui"
-import { compact, duration, field, fmtModel, fmtRate, meter, money } from "./lib/format.ts"
+import { compact, duration, field, fmtModel, fmtRate, ICON_BRANCH, ICON_DIR, ICON_RATE, ICON_TIME, meter, money } from "./lib/format.ts"
 import {
   FAILURE_LIMIT,
   isDown,
@@ -21,6 +21,7 @@ import {
   observeWindow,
   observedCharsPerToken,
   openTurn,
+  outputGrowth,
   sampleRate,
   turnAverage,
   updateRate,
@@ -31,7 +32,7 @@ import {
 } from "./lib/rate.ts"
 import { planSegments, type PlanResult, type PlanStatus } from "./lib/plan.ts"
 import { pushTurn, statsLines } from "./lib/stats.ts"
-import { cacheHit, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
+import { cacheHit, estimateCost, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
 import {
   LEDGER_INITIAL,
   lastRequest,
@@ -103,8 +104,9 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   let guard: Failure[] = []
   const noteFailure = (name: string, error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error)
-    if (reasonFor(guard, name) === undefined) console.error(`[pulsebar] segment "${name}" failed: ${reason}`)
-    guard = recordFailure(guard, { name, at: Date.now(), reason })
+    const at = Date.now()
+    if (reasonFor(guard, name, at) === undefined) console.error(`[pulsebar] segment "${name}" failed: ${reason}`)
+    guard = recordFailure(guard, { name, at, reason })
     if (isDown(guard)) setPanelDown(true)
   }
   const run = <T,>(name: string, compute: () => T): T | undefined => {
@@ -129,19 +131,13 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // or a hot reload retired this instance.
   const [now, setNow] = createSignal(Date.now())
   let diffAt = 0
-  let wasBusy = false
   const tick = () => {
     try {
       const stamp = Date.now()
       const active = busyActive()
       advance(stamp, active)
       setNow(stamp)
-      // Diff stats: every 5 seconds, plus immediately when a turn finishes.
-      if (stamp - diffAt >= 5_000 || (wasBusy && !active)) {
-        diffAt = stamp
-        void refreshDiff()
-      }
-      wasBusy = active
+      if (stamp - diffAt >= 5_000) void refreshDiff()
     } catch (error) {
       noteFailure("tick", error)
     }
@@ -196,7 +192,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         input: tokens.input,
         output: tokens.output,
         reasoning: tokens.reasoning,
-        cache: { read: tokens.cache.read, write: tokens.cache.write },
+        cache: { read: tokens.cache?.read ?? 0, write: tokens.cache?.write ?? 0 },
       },
     }
   })
@@ -237,27 +233,21 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const cost = guarded("cost", () => {
     const value = sessionID()
     const direct = value ? props.ctx.data.session.cost(value) : 0
-    if (direct > 0) return direct
+    if (Number.isFinite(direct) && direct > 0) return direct
     const pool = tokens()
     const prices = model()?.cost?.[0]
-    if (!pool || !prices) return 0
-    return (
-      (pool.input * prices.input +
-        pool.output * prices.output +
-        pool.cache.read * prices.cache.read +
-        pool.cache.write * prices.cache.write) /
-      1_000_000
-    )
+    return pool && prices ? estimateCost(pool, prices) : 0
   })
 
   // Host events carry "idle" | "retry" | "busy"; the retry flag is held here.
-  const [retryAt, setRetryAt] = createSignal(0)
+  const [retrySession, setRetrySession] = createSignal<string>()
+  createEffect(on(sessionID, () => setRetrySession(undefined)))
   const stopStatus = run("status", () =>
     props.ctx.data.on("session.status", (event) => {
       run("status", () => {
         const value = sessionID()
         if (!value || event.data.sessionID !== value) return
-        setRetryAt(event.data.status?.type === "retry" ? Date.now() : 0)
+        setRetrySession(event.data.status?.type === "retry" ? value : undefined)
       })
     }),
   )
@@ -267,7 +257,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     const value = sessionID()
     if (!value) return undefined
     if (props.ctx.data.session.status(value) !== "running") return "idle"
-    return retryAt() > 0 ? "retry" : "busy"
+    return retrySession() === value ? "retry" : "busy"
   })
 
   const busyActive = createMemo(() => busy() === "busy" || busy() === "retry")
@@ -279,22 +269,29 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const [calibration, setCalibration] = createSignal<CalibrationMap>({})
 
   let chars = 0 // characters since the sampling window opened
-  let stepChars = 0 // characters since the last calibrated step
+  let sample: { id: string; chars: number } | undefined
   let windowAt = Date.now()
   let activeTurn: Turn | undefined
-  let calibratedStep = ""
 
-  /**
-   * Whether a turn is being measured. `turnOutput` reads it so a turn cannot
-   * claim steps that were created before we noticed it.
-   */
-  const [measuring, setMeasuring] = createSignal(false)
+  // Copy the counters because the host may update messages in place.
+  let baseline: Map<string, number> | undefined
+  const streamedSteps = new Set<string>()
+  const outputSnapshot = () => run("messages", () => {
+    const list = messages()
+    if (!list) return undefined
+    const snapshot = new Map<string, number>()
+    for (const item of list) {
+      if (item.type === "assistant") snapshot.set(item.id, item.tokens?.output ?? 0)
+    }
+    return snapshot
+  })
 
   /** Key of the model we are talking to; unknown yet means the default ratio. */
-  const currentKey = () => {
-    const current = step()
-    return current ? modelKey(current.providerID, current.modelID, current.variant) : undefined
-  }
+  const currentKey = guarded("calibration", () => {
+    const current = messages()?.findLast((item) => item.type === "assistant")
+    if (current?.type !== "assistant") return undefined
+    return modelKey(current.model.providerID, current.model.id, current.model.variant)
+  })
   const ratio = () => {
     const key = currentKey()
     return key ? charsPerTokenFor(calibration(), key) : CHARS_PER_TOKEN
@@ -313,7 +310,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   const openTurnIfNeeded = (stamp: number) => {
     if (activeTurn) return
     activeTurn = openTurn(stamp)
-    setMeasuring(true)
+    baseline = outputSnapshot()
   }
 
   /** Turn averages of this session, newest last: the window the dialog reads. */
@@ -365,10 +362,11 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     const turn = activeTurn
     if (!turn) return { now: stamp, instant, active: false } satisfies RateInput
     // Read the usage of the finished turn before its window is closed.
-    const output = turnOutput() ?? 0
+    const output = outputGrowth(baseline, outputSnapshot(), streamedSteps)
     const average = turnAverage(turn, output, ratio())
+    streamedSteps.clear()
     activeTurn = undefined
-    setMeasuring(false)
+    baseline = undefined
     if (average !== undefined) setTurns((prev) => pushTurn(prev, average))
     recordUsage(stamp)
     return { now: stamp, instant, active: false, average, turnEnded: average !== undefined } satisfies RateInput
@@ -385,29 +383,6 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     setRateValue((prev) => updateRate(prev, settledInput(stamp, instant)))
   }
 
-  /**
-   * Output tokens reported for the current turn: every assistant step after
-   * the last user message. Anchored on the message list, not on the clock, so
-   * a step that was created before we noticed the turn is not lost.
-   */
-  const turnOutput = guarded("messages", () => {
-    if (!measuring()) return 0
-    const list = messages() ?? []
-    let from = 0
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (list[i].type === "user") {
-        from = i + 1
-        break
-      }
-    }
-    let total = 0
-    for (let i = from; i < list.length; i++) {
-      const item = list[i]
-      if (item.type === "assistant") total += item.tokens?.output ?? 0
-    }
-    return total
-  })
-
   // Handle both edges together. Only a session change discards history, and
   // entering an already running session starts a turn before the first tick.
   createEffect(
@@ -417,9 +392,10 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         if (!previous || id !== previous[0]) {
           activeTurn = undefined
           chars = 0
-          stepChars = 0
+          sample = undefined
           windowAt = stamp
-          setMeasuring(false)
+          baseline = undefined
+          streamedSteps.clear()
           setTurns([])
           setRateValue(INITIAL_RATE)
           if (!active) return
@@ -435,7 +411,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // the tokens the provider says it produced, per model/variant.
   const completedStep = guarded("calibration", () => {
     const last = messages()?.findLast(
-      (item) => item.type === "assistant" && (item.tokens?.output ?? 0) > 0 && !!item.time?.completed,
+      (item) => item.type === "assistant" && item.time?.completed != null,
     )
     return last && last.type === "assistant" ? last : undefined
   })
@@ -443,12 +419,9 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   createEffect(() => {
     try {
       const done = completedStep()
-      if (!done) return
-      const id = `${done.id ?? ""}`
-      if (id && id === calibratedStep) return
-      calibratedStep = id
-      const measured = stepChars
-      stepChars = 0
+      if (!done || !sample || sample.id !== done.id) return
+      const measured = sample.chars
+      sample = undefined
       const output = done.tokens?.output ?? 0
       if (observedCharsPerToken(measured, output) === undefined) return
       const key = modelKey(done.model.providerID, done.model.id, done.model.variant)
@@ -479,7 +452,10 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         if (!value || event.data.sessionID !== value) return
         const length = event.data.delta.length
         chars += length
-        stepChars += length
+        const id = event.data.assistantMessageID
+        if (activeTurn) streamedSteps.add(id)
+        if (!sample || sample.id !== id) sample = { id, chars: 0 }
+        sample.chars += length
       })
     }),
   )
@@ -496,21 +472,21 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // Uncommitted changes as +N −N, read from the host's VCS status — the git
   // binary is never spawned from the TUI.
   const [diff, setDiff] = createSignal<{ add: number; del: number } | null>(null)
-  let diffBusy = false
-  const refreshDiff = async () => {
-    if (diffBusy) return
-    const dir = directoryPath()
-    if (!dir) {
-      // No repository, or the path read failed (already counted by `run`):
-      // there is nothing to show, so a stale +N −N must not linger on the bar.
-      setDiff(null)
+  const diffDirectory = createMemo(() => session() ? directoryPath() : undefined)
+  // A fresh queue on every path change keeps even an A → B → A round trip
+  // independent of outstanding requests for the first visit.
+  let queue = { busy: false, pending: false }
+  const refreshDiff = async (turnEnded = false) => {
+    const dir = diffDirectory()
+    if (!dir || dead() || panelDown()) return
+    const current = queue
+    if (current.busy) {
+      if (turnEnded) current.pending = true
       return
     }
-    diffBusy = true
-    // An answer that arrives after this request lost its reason — the directory
-    // changed, or the bar stopped — describes no bar: it shows nothing and, for a
-    // rejection, counts no failure. The next refresh reads the current path again.
-    const stale = () => dead() || panelDown() || directoryPath() !== dir
+    current.busy = true
+    diffAt = Date.now()
+    const stale = () => current !== queue || dead() || panelDown() || diffDirectory() !== dir
     try {
       const files = (await props.ctx.client.vcs.status({ location: { directory: dir } }))?.data ?? []
       if (stale()) return
@@ -526,9 +502,34 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
       setDiff(null)
       noteFailure("diff", error)
     } finally {
-      diffBusy = false
+      current.busy = false
+      if (current.pending && !stale()) {
+        current.pending = false
+        void refreshDiff()
+      }
     }
   }
+
+  createEffect(
+    on(diffDirectory, (dir) => {
+      queue = { busy: false, pending: false }
+      setDiff(null)
+      if (dir) void refreshDiff()
+    }, { defer: true }),
+  )
+  onCleanup(() => {
+    queue = { busy: false, pending: false }
+  })
+
+  // A short turn can start and finish between two ticks.
+  createEffect(
+    on([sessionID, busy], ([id, status], previous) => {
+      if (id && previous?.[0] === id && status === "idle" &&
+          (previous[1] === "busy" || previous[1] === "retry")) {
+        void refreshDiff(true)
+      }
+    }),
+  )
 
   const directory = guarded("folder", () => {
     const value = directoryPath()
@@ -568,6 +569,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
           name: texts.name,
           status,
           ctxPctText: texts.ctxPctText,
+          ctxPct: ctxValue.pct,
           ctxLimitText: texts.ctxLimitText,
           rateShown: texts.rateShown,
           spent: texts.spent,
@@ -696,13 +698,13 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         </Show>
         <Show when={plan().dir && plan().texts.dirName}>
           <text fg={theme().muted}>
-            <span style={{ fg: theme().warning }}>📁 </span>
+            <span style={{ fg: theme().warning }}>{`${ICON_DIR} `}</span>
             {plan().texts.dirName}
           </text>
         </Show>
         <Show when={plan().branch && plan().texts.branchName}>
           <text fg={theme().base}>
-            <span style={{ fg: theme().success }}>⎇ </span>
+            <span style={{ fg: theme().success }}>{`${ICON_BRANCH} `}</span>
             {plan().texts.branchName}
           </text>
         </Show>
@@ -716,7 +718,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         </text>
         {/* Click the speed slot to read the window it comes from. */}
         <text fg={rateColor()} onMouseUp={openStats}>
-          <span style={{ fg: theme().info }}>⚡ </span>
+          <span style={{ fg: theme().info }}>{`${ICON_RATE} `}</span>
           {plan().texts.rateShown}
         </text>
         <Show when={plan().diff}>
@@ -746,7 +748,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
         </Show>
         <box flexGrow={1} />
         <Show when={plan().time}>
-          <text fg={theme().muted}>⏱ {plan().texts.elapsed}</text>
+          <text fg={theme().muted}>{`${ICON_TIME} `}{plan().texts.elapsed}</text>
         </Show>
         <text fg={plan().hasCost ? theme().success : theme().muted}>{plan().texts.spent}</text>
       </box>

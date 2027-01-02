@@ -42,11 +42,13 @@ test("recordFailure: a failure exactly at the window edge still counts", () => {
 })
 
 test("reasonFor: the first reason a segment gave is the one that stays", () => {
-  assert.equal(reasonFor([], "meter"), undefined)
+  assert.equal(reasonFor([], "meter", 0), undefined)
   let failures = recordFailure([], failure("meter", 0, "first"))
   failures = recordFailure(failures, failure("meter", 1_000, "second"))
-  assert.equal(reasonFor(failures, "meter"), "first")
-  assert.equal(reasonFor(failures, "cost"), undefined)
+  assert.equal(reasonFor(failures, "meter", FAILURE_WINDOW_MS), "first")
+  assert.equal(reasonFor(failures, "meter", FAILURE_WINDOW_MS + 1), "second")
+  assert.equal(reasonFor(failures, "meter", FAILURE_WINDOW_MS + 1_001), undefined)
+  assert.equal(reasonFor(failures, "cost", 1_000), undefined)
 })
 
 test("tickIntervalMs: four hertz while streaming, one hertz idle", () => {
@@ -65,7 +67,7 @@ test("simulation: a segment throwing every render hides itself, logs once, drops
       throw new Error("meter exploded")
     } catch (error) {
       // What the tui wrapper does on a throwing segment: hide it, keep the line.
-      if (reasonFor(failures, "meter") === undefined) logged.push(String(error))
+      if (reasonFor(failures, "meter", render * 1_000) === undefined) logged.push(String(error))
       failures = recordFailure(failures, failure("meter", render * 1_000, "meter exploded"))
       value = undefined
     }

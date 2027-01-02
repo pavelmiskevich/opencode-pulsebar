@@ -5,7 +5,7 @@ model, context, live token speed, uncommitted diff, branch, cost — and reshape
 terminal width, with zero configuration.
 
 ```text
-[GPT-5/codex] ● 📁 my-app ⎇ main ▰▰▰▰▰▰▱▱▱▱▱▱  62% 124k/200k ⚡ ~ 62 t/s +12 −3 124k tok cache  87%      ⏱ 3m 07s $1.23
+[GPT-5/codex] ● 📁 my-app ⎇ main ▰▰▰▰▰▰▱▱▱▱▱▱  62% 124K/200K ⚡ ~ 62 t/s +12 −3 124K tok cache  87%      ⏱ 3m 07s $1.23
 ```
 
 On a narrow terminal the same session degrades gracefully — the important parts stay, the rest drop:
@@ -14,7 +14,7 @@ On a narrow terminal the same session degrades gracefully — the important part
 [GPT-5/codex] ▰▰▰▰▰▰▱▱  62% ⚡ ~ 62 t/s $1.23
 ```
 
-> Read this in Russian: [README.ru.md](./README.ru.md)
+> Read this in Russian: [README.ru.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/README.ru.md)
 
 ## Why it is different
 
@@ -36,8 +36,8 @@ On a narrow terminal the same session degrades gracefully — the important part
   TUIs, and keeps the last 92 days. The bar itself gains no new segment.
 - **Uncommitted changes without spawning git.** `+12 −3` comes from the host's VCS status —
   no subprocesses from the TUI, no polling cost beyond one host call per 5 seconds.
-- **Model **variant** and retry state.** Most bars show the model; pulsebar shows `model/variant`
-  (e.g. `/codex`) and a visible `● retry` while the provider is retrying. Reasoning depth reads as a
+- **Model variant and retry state.** The bar shows `model/variant` (e.g. `GPT-5/codex`)
+  and displays `● retry` while the provider retries a request. Reasoning depth reads as a
   word — `GPT-5/Extra high`, never a raw `xhigh`.
 - **Colors from your theme.** Everything is pulled from OpenCode v2 theme tokens with fallbacks —
   any theme, correct contrast, nothing hardcoded.
@@ -80,16 +80,16 @@ Restart the OpenCode TUI. That is it — there is nothing to configure.
 | `📁 my-app` | Current project folder |
 | `⎇ main` | Git branch |
 | `▰▰▰▰▱▱▱▱ 62%` | Context window usage (green → amber ≥60% → red ≥85%) |
-| `124k/200k` | Used / total context tokens (shown when there is room) |
+| `124K/200K` | Used / total context tokens (shown when there is room) |
 | `⚡ ~ 62 t/s` | Speed: `~` live estimate while streaming, `✓` the finished turn's average, dim `0` when idle — click it for the session's stats |
 | `+12 −3` | Uncommitted changes (additions / deletions) |
-| `124k tok` | Total tokens this session — click it for the token usage dialog |
+| `124K tok` | Total tokens this session — click it for the token usage dialog |
 | `cache  87%` | Share of the prompt served from cache |
 | `⏱ 3m 07s` | Session age |
 | `$1.23` | Session cost (reported, or estimated from token prices) |
 
-Full details: [docs/MANUAL.md](./docs/MANUAL.md) ([RU](./docs/MANUAL.ru.md)) ·
-Changelog: [CHANGELOG.md](./CHANGELOG.md)
+Full details: [docs/MANUAL.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/docs/MANUAL.md) ([RU](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/docs/MANUAL.ru.md)) ·
+Changelog: [CHANGELOG.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/CHANGELOG.md)
 
 ## Speed stats on demand
 
@@ -179,7 +179,7 @@ from us is a bar that is always correct for your terminal width and never moves 
 - Planned next: JSON configuration (global + project) with validation and warning toasts, custom
   palettes and segment overrides, running shell counter, multi-slot placement.
 
-Ideas and PRs are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md).
+Ideas and PRs are welcome — see [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/CONTRIBUTING.md).
 
 ## Development
 
@@ -190,7 +190,7 @@ npm test            # node --test on the pure modules
 ```
 
 The plugin entry is `src/tui.tsx` (exported as `./tui`); everything worth testing lives in
-`src/lib/`. See [CONTRIBUTING.md](./CONTRIBUTING.md).
+`src/lib/`. See [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/CONTRIBUTING.md).
 
 ## Troubleshooting
 
@@ -206,4 +206,4 @@ The plugin entry is `src/tui.tsx` (exported as `./tui`); everything worth testin
 
 ## License
 
-[MIT](./LICENSE) © Pavel Miskevich
+[MIT](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/LICENSE) © Pavel Miskevich

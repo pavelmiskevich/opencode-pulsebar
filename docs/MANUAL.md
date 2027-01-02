@@ -57,7 +57,7 @@ One fixed slot, three phases. The mark tells you which number you are looking at
 
 | Mark | Phase | The number is | Color |
 | --- | --- | --- | --- |
-| `~` | live | an estimate over the last second, being measured now | base |
+| `~` | live | a smoothed estimate updated every 250 ms while streaming | base |
 | `✓` | settled | the average of the turn that just finished | muted |
 | (blank) | idle | nothing is generating | faint `0` |
 
@@ -65,20 +65,23 @@ How it is measured:
 
 - **Live.** Characters from `session.text.delta` are sampled on every tick (four times a second
   while streaming) and converted to tokens
-  at a calibrated ratio, then smoothed with an exponential moving average (40% per sample). A
-  stalled stream fades by half each second instead of snapping to zero.
+  at a calibrated ratio, then smoothed with an exponential moving average (40% per sample).
+  While the session is running, each 250 ms tick without text retains 60% of the previous
+  estimate. In one second, 100 t/s falls to 60 → 36 → 21.6 → 12.96 t/s before rounding.
 - **Calibration.** At every completed step the provider's `tokens.output` is compared with the
   characters that streamed, per **model and variant**: an exponential moving average (40%), starting
   at 4 chars/token, ignoring ratios outside `0.5…20` (a step with no usage or no text teaches
   nothing). Switch models mid-session and each keeps its own coefficient.
-- **Settled average.** `output tokens of the turn / time the model was actually generating`. The
-  turn is the assistant steps after the last user message; sampling windows that carried no text —
-  waiting on a shell command, an edit, a permission prompt — are excluded from the denominator, so
-  a minute-long tool run does not deflate the figure.
+- **Settled average.** The bar divides the increase in output tokens by active generation time.
+  It records each assistant message's token count when measurement starts. If you join a running
+  session, earlier output is excluded. Windows without text, such as time spent waiting for a
+  tool or a permission prompt, do not count toward generation time. If the final message list
+  omits a step that streamed text, the bar estimates the whole turn from measured characters.
 - **Resume.** A new turn replaces the settled number with a live one on the spot; nothing has to
   time out first.
-- **Back to rest.** The settled number holds for 30 seconds, then fades by half each second and
-  ends as a dim `0`.
+- **Idle.** With no new text or final average, the estimate halves every second. A final
+  average stays on screen for 30 seconds. At the first idle tick at or after that point
+  it starts halving once a second until the bar returns to a dim `0`.
 - Fixed field width: the segment is always 8 columns (`~1234 t/s` is the 4-digit exception).
 
 Reasoning deltas are not counted as characters, so a reasoning-heavy model calibrates a little low;
@@ -171,7 +174,8 @@ Wall time since the session was created. Precision shrinks as it grows: `45s` �
 ### `$1.23`
 
 `session.cost()` from the host when it reports non-zero, otherwise an estimate from the model's
-price table × session tokens. `$0.00` when neither is available (common with local providers).
+price table and session tokens. The estimate charges reasoning tokens at the output rate.
+The bar shows `$0.00` when neither source is available (common with local providers).
 
 ## Refresh cadence
 
@@ -194,7 +198,8 @@ TUI, not just the plugin. Three layers keep that from happening:
 
 - **Segment guard.** Every value read from the host is computed behind a guard. A segment that
   throws hides itself and the line keeps its shape with a fixed fallback (`$0.00`, `0s`, a dim
-  `0 t/s`); the first reason is written to the host log once, not per render.
+  `0 t/s`). The host logs the first failure of each segment. It logs that segment again
+  after more than five minutes without a failure in that segment.
 - **Panel shutdown.** Three segment failures within 5 minutes stop every timer and hand the footer
   slot back to the host — a segment throwing on every render cannot keep hammering the interface.
   The shutdown reason goes to the log next to the individual failure reasons.
