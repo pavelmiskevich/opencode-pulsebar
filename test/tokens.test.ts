@@ -1,6 +1,24 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { cacheHit, sumTokens, ZERO_TOKENS } from "../src/lib/tokens.ts"
+import { cacheHit, estimateCost, sumTokens, ZERO_TOKENS } from "../src/lib/tokens.ts"
+
+const prices = { input: 2, output: 10, cache: { read: 1, write: 3 } }
+
+test("estimateCost prices reasoning as output and each cache pool separately", () => {
+  const pool = { input: 100, output: 10, reasoning: 90, cache: { read: 20, write: 10 } }
+  assert.equal(estimateCost(pool, prices), 1_250 / 1_000_000)
+  assert.equal(estimateCost({ ...ZERO_TOKENS, reasoning: 1_000_000 }, prices), 10)
+  assert.equal(estimateCost(ZERO_TOKENS, prices), 0)
+})
+
+test("estimateCost ignores invalid prices and counts while retaining valid contributions", () => {
+  for (const invalid of [NaN, Infinity, -Infinity, -1]) {
+    const pool = { ...ZERO_TOKENS, input: 100, reasoning: invalid, output: 10 }
+    assert.equal(estimateCost(pool, prices), 300 / 1_000_000)
+    assert.equal(estimateCost(pool, { ...prices, input: invalid }), 100 / 1_000_000)
+    assert.equal(estimateCost(pool, { ...prices, output: invalid }), 200 / 1_000_000)
+  }
+})
 
 test("sumTokens: every pool counts once", () => {
   assert.equal(
