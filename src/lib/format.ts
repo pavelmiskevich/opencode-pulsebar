@@ -29,7 +29,7 @@ const MARKS: Record<RatePhase, string> = { live: "~", settled: "✓", idle: " " 
  * never wears a mark — there is no measurement to announce.
  */
 export function rateMark(value: number, phase: RatePhase): string {
-  return Math.max(0, Math.round(value)) > 0 ? MARKS[phase] : " "
+  return Number.isFinite(value) && Math.round(value) > 0 ? MARKS[phase] : " "
 }
 
 /**
@@ -38,9 +38,9 @@ export function rateMark(value: number, phase: RatePhase): string {
  * settled on, a blank when nothing is being generated. Never empty: the
  * segment always renders, so the line shape stays constant.
  */
-export function fmtRate(value: number, phase: RatePhase): string {
-  const rounded = Math.max(0, Math.round(value))
-  return `${rateMark(value, phase)}${field(rounded, 3)} t/s`
+export function fmtRate(value: number, phase: RatePhase, digits = 3): string {
+  const rounded = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0
+  return `${rateMark(rounded, phase)}${field(rounded, digits)} t/s`
 }
 
 /**
@@ -91,6 +91,7 @@ export function money(value: number): string {
 
 /** Elapsed time, shrinking precision as it grows: "45s" → "3m 07s" → "2h 05m" → "1d 2h". */
 export function duration(ms: number): string {
+  if (!Number.isFinite(ms)) return "0s"
   const total = Math.max(0, Math.floor(ms / 1000))
   const d = Math.floor(total / 86_400)
   const h = Math.floor((total % 86_400) / 3600)
@@ -104,6 +105,8 @@ export function duration(ms: number): string {
 
 /** Block meter of fixed width, e.g. meter(62, 8) → "▰▰▰▰▰▱▱▱". */
 export function meter(pct: number, width: number): string {
+  if (!Number.isSafeInteger(width) || width <= 0) return ""
+  if (!Number.isFinite(pct)) return EMPTY.repeat(width)
   const filled = Math.max(0, Math.min(width, Math.round((pct / 100) * width)))
   return FULL.repeat(filled) + EMPTY.repeat(width - filled)
 }

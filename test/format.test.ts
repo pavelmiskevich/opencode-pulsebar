@@ -83,6 +83,19 @@ test("duration: padded minutes and seconds keep the width stable", () => {
   assert.equal(duration(60_000).length, duration(599_000).length)
 })
 
+test("non-finite measurements retain the normal zero shapes", () => {
+  for (const value of [NaN, Infinity, -Infinity]) {
+    assert.equal(duration(value), "0s")
+    assert.equal(fmtRate(value, "live"), "   0 t/s")
+    assert.equal(fmtRate(value, "settled"), "   0 t/s")
+    assert.equal(meter(value, 8), "▱".repeat(8))
+  }
+})
+
+test("invalid meter widths render an empty field", () => {
+  for (const width of [-1, 0, 1.5, NaN, Infinity, -Infinity]) assert.equal(meter(50, width), "")
+})
+
 test("meter: fixed width, rounded fill, clamped bounds", () => {
   assert.equal(meter(0, 8), "▱▱▱▱▱▱▱▱")
   assert.equal(meter(100, 8), "▰▰▰▰▰▰▰▰")
