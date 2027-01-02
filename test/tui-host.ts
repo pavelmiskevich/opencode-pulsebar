@@ -172,6 +172,8 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
     },
     cleared: () => cleared.mock.callCount(),
     switchTo,
+    setMessages,
+    setStatus,
     /** The uncommitted-changes text the bar is planning with right now. */
     diffText: () => diffText,
     /** What the host's `vcs.status` answers for the current directory. */
