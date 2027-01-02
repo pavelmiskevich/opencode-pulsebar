@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Click `N tok` or run `/tokens` for the latest request, session totals and daily, weekly and
+  monthly usage. The plugin records visible completed steps when a session opens, as each step
+  finishes and at turn end. It remembers the last recorded message per session across restarts
+  and TUIs. Daily totals and message IDs share a 92-day calendar window. When a step has no
+  reported cost, the plugin estimates it from that model's prices.
+- Tests cover the daily usage ledger, the token dialog and its keyboard and mouse controls.
+
 ## [0.2.0] - 2027-01-02
 
 ### Fixed

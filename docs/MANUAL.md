@@ -125,6 +125,44 @@ the tree is dirty. `+` green, `−` red.
 
 Total tokens for the session (all pools), compacted: `950`, `12K`, `1.2M`.
 
+#### Token usage statistics
+
+The segment is clickable; `/tokens` opens the same dialog from the keyboard. It reports the last
+request, this session and three fixed periods over a durable day-by-day ledger:
+
+```text
+Token usage
+request  in 8.2K   out 1.4K   reas 907    cache 45K    $0.04
+session  in 61K    out 12K    reas 3.0K   cache 541K   $1.83
+today       1.2M tok     $2.59
+week       10.2M tok    $21.44
+month      19.4M tok    $40.71
+         ▁▇▅▂█▁▆▄▁▃
+```
+
+- **Rows.** `request` sums the assistant steps since the latest user message, synthetic
+  message or compaction. It shows `—` until an assistant step appears. `session` uses the same
+  token totals and cost as the status bar. `today`, `week` and `month` cover 1, 7 and 30 local days
+  including today.
+- **Cost.** A positive amount from OpenCode takes precedence. Otherwise the plugin estimates
+  each step in the request and daily totals using that step's model prices. Reasoning uses the
+  output rate. The session estimate uses the current model's prices for the entire session,
+  so switching models can make the estimates differ. Missing prices contribute zero.
+- **Recording.** Opening a session counts all visible completed steps, even in an idle session
+  started before installation. The plugin records each new step as it completes and checks again
+  at turn end. Steps without a completion time do not enter the daily totals.
+- **Storage.** OpenCode stores daily totals and the last recorded message ID per session.
+  Each write checks the shared ID to avoid counting the same step again after a restart or in
+  another TUI. Daily totals and IDs expire together after 92 local calendar days, including
+  the entire oldest day.
+- **Sparkline.** The last ten non-empty days, oldest on the left, scaled between the window's own low
+  and high; the row is omitted while the ledger has no usage at all.
+- **Scope.** One ledger for the whole plugin: every session it sees counts, whatever the project or
+  the TUI.
+- **Failure mode.** A host without plugin storage (or a store that throws) leaves the panel alive and
+  the periods read zeros; a broken read still opens the dialog, with zero-shaped rows. As with
+  `/pulsebar`, a host without the dialog API gets the same text as a toast.
+
 ### `cache  87%`
 
 `cache.read / (input + cache.read + cache.write)` of session tokens — the share of the prompt that
@@ -148,6 +186,7 @@ The bar shows `$0.00` when neither source is available (common with local provid
 | Clock, speed sample, meter | 250 ms while a turn streams, 1 s idle |
 | Speed phase at a turn boundary | the moment the host reports the session busy/idle |
 | Calibration fold | each completed assistant step |
+| Usage ledger fold | on opening a session, on step completion and at turn end |
 | Diff stats (`vcs.status`) | 5 s, plus immediately at turn end |
 | Everything else | host data events |
 
@@ -189,6 +228,8 @@ fallback chains, so any theme works. Custom palettes are planned (see issues).
   on session switch, never persisted. Percentiles over so few turns characterise that session, not the
   model. Clicking the slot needs mouse support in your terminal; `/pulsebar` is the keyboard path.
 - Cost depends on host-reported costs or price tables; local providers without prices show `$0.00`.
+- The plugin can reconstruct usage for the last 92 days only from available messages.
+  If the terminal lacks mouse support, open usage statistics with `/tokens`.
 - The panel shutdown is terminal for the running TUI: after 3 failures in 5 minutes the bar stays
   away until the TUI restarts — no automatic retry, by design.
 - No configuration yet — segment visibility is decided by width, not by you (config is planned).

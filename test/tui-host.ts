@@ -5,6 +5,7 @@ import type { TestContext } from "node:test"
 import { compileFunction } from "node:vm"
 import ts from "typescript"
 import type { PlanInput } from "../src/lib/plan.ts"
+import type { Ledger } from "../src/lib/usage.ts"
 
 // Node's default Solid export skips effects. Run the actual plugin with the
 // client runtime, mounting components but leaving terminal elements undrawn.
@@ -17,7 +18,42 @@ const { outputText } = ts.transpileModule(readFileSync(entry, "utf8"), {
 })
 const init = compileFunction(outputText, ["require", "exports"])
 
-export function mount(t: TestContext, ...initialFailures: string[]) {
+/** A live store per key; pass one backend to several mounts to share state. */
+export type StorageBackend = {
+  entries: Map<string, { value: unknown }>
+  /** How often any mount ran a mutation against a stored value. */
+  writes: number
+}
+
+export function storageBackend(): StorageBackend {
+  return { entries: new Map(), writes: 0 }
+}
+
+/** Host surface toggles; plain strings stay shorthand for failing sources. */
+export type MountOptions = {
+  /** Host plugin storage backed by this in-memory store. */
+  storage?: StorageBackend
+  beforeWrite?: () => Promise<void>
+  useInitialDraft?: boolean
+  keepMounted?: boolean
+  sessionTokens?: unknown
+  sessionCost?: number
+  models?: unknown[]
+  /** A storage API whose `store` call throws on the spot. */
+  failStorage?: boolean
+  /** No dialog API on the host at all: openers must fall back to toasts. */
+  noDialog?: boolean
+  /** `dialog.alert` throws synchronously. */
+  dialogThrows?: boolean
+  /** `dialog.alert` returns a rejected promise. */
+  dialogRejects?: boolean
+}
+
+const LEDGER_KEY = "usage"
+
+export function mount(t: TestContext, ...args: Array<string | MountOptions>) {
+  const options: MountOptions = args.find((a): a is MountOptions => typeof a !== "string") ?? {}
+  const initialFailures = args.filter((a): a is string => typeof a === "string")
   t.mock.timers.enable({ apis: ["Date", "setInterval"], now: 10_000 })
   const cleared = t.mock.method(globalThis, "clearInterval")
   const errors: string[] = []
@@ -46,7 +82,25 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
   const [messages, setMessages] = solid.createSignal<unknown[]>([])
   let delta: (event: { data: { sessionID: string; assistantMessageID: string; delta: string } }) => void
   let openStats: (() => void) | undefined
-  let dialog = ""
+  let openUsage: (() => void) | undefined
+  let dialog: { title: string; message: string } | undefined
+  // Accessor keeps the declared type: after `dialog = undefined` the local
+  // control flow would narrow the variable itself away from the openers.
+  const currentDialog = () => dialog
+  const toasts: string[] = []
+  // The alert is not async on purpose: only then a throwing host shows the
+  // plugin's synchronous fallback path, while a rejecting one tests the other.
+  const dialogApi = options.noDialog
+    ? undefined
+    : {
+        alert: ({ title, message }: { title: string; message: string }): Promise<void> => {
+          if (options.dialogThrows) throw new Error("dialog unavailable")
+          return (async () => {
+            if (options.dialogRejects) throw new Error("dialog rejected")
+            dialog = { title, message }
+          })()
+        },
+      }
   const theme = read("theme", () => ({}))
   const [dirPath, setDirPath] = solid.createSignal("/project" as string | undefined)
   const directory = read("folder", () => dirPath())
@@ -64,28 +118,64 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
   // Eager JSX keeps `line` at the first render, so the bar's current segments are
   // watched where the recomputing plan memo reports them.
   let diffText = ""
+  // The host's plugin storage: content is replaced in place, so one object
+  // per key stays shared by every mount that was handed the same backend.
+  let storage:
+    | { store: (key: string, opts: { initial: object }) => readonly [unknown, (mutate: (draft: never) => void) => Promise<void>] }
+    | undefined
+  if (options.failStorage) {
+    storage = {
+      store(): never {
+        throw new Error("storage unavailable")
+      },
+    }
+  } else if (options.storage) {
+    const backend = options.storage
+    storage = {
+      store(key, opts) {
+        if (key.includes("/")) throw new Error("Invalid storage segment")
+        // A host may use the supplied initial value as the mutable draft.
+        const entry = backend.entries.get(key) ?? { value: options.useInitialDraft ? opts.initial : structuredClone(opts.initial) }
+        backend.entries.set(key, entry)
+        return {
+          get 0(): unknown {
+            return entry.value
+          },
+          1: async (mutate: (draft: never) => void): Promise<void> => {
+            backend.writes++
+            if (options.beforeWrite) await options.beforeWrite()
+            mutate(entry.value as never)
+          },
+        } as readonly [unknown, (mutate: (draft: never) => void) => Promise<void>]
+      },
+    }
+  }
   const ctx = {
     ui: {
       router: { current: read("route", () => ({ type: "session", sessionID: sessionID() })) },
       slot: ({ render }: { render: () => string }) =>
         solid.createRoot((dispose) => {
           line = render()
+          if (options.keepMounted) t.after(dispose)
           return () => {
             released++
-            dispose()
+            if (!options.keepMounted) dispose()
           }
         }),
-      dialog: {
-        alert: async ({ message }: { message: string }) => {
-          dialog = message
+      toast: {
+        show: ({ message }: { message: string }) => {
+          toasts.push(message)
         },
       },
+      ...(dialogApi ? { dialog: dialogApi } : {}),
     },
     keymap: {
       layer: (layer: () => { mode?: string; commands: { slash: { name: string }; run: () => void }[] }) => {
         const { mode, commands } = layer()
         // The prompt cannot discover commands restricted to the default base mode.
-        if (mode === "global") openStats = commands.find((cmd) => cmd.slash.name === "pulsebar")?.run
+        if (mode !== "global") return
+        openStats = commands.find((cmd) => cmd.slash.name === "pulsebar")?.run
+        openUsage = commands.find((cmd) => cmd.slash.name === "tokens")?.run
       },
     },
     get theme() {
@@ -109,12 +199,12 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
     data: {
       session: {
         status: read("status", status),
-        get: read("session", () => ({ time: { created: 0 } })),
-        cost: read("cost", () => 1.25),
+        get: read("session", () => ({ time: { created: 0 }, tokens: options.sessionTokens })),
+        cost: read("cost", () => options.sessionCost ?? 1.25),
         message: { list: read("messages", messages) },
       },
       location: {
-        model: { list: read("model", () => []) },
+        model: { list: read("model", () => options.models ?? []) },
         vcs: { info: read("branch", () => ({ branch: { current: "main" } })) },
       },
       on: (name: string, handler: typeof delta & typeof reportStatus) => {
@@ -124,9 +214,13 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
         return () => {}
       },
     },
+    ...(storage ? { storage } : {}),
   }
+  // Click targets in JSX order: 0 is the ⚡ segment, 1 the token count.
+  const mouse: Array<() => void> = []
   // TypeScript emits eager JSX, so this captures the initial line only.
-  const jsx = (tag: unknown, props: { when?: unknown; children?: unknown }) => {
+  const jsx = (tag: unknown, props: { when?: unknown; children?: unknown; onMouseUp?: () => void }) => {
+    if (typeof props.onMouseUp === "function") mouse.push(props.onMouseUp)
     if (tag === solid.Show && !props.when) return ""
     if (typeof tag === "function" && tag !== solid.Show) return tag(props)
     return [props.children].flat().join("")
@@ -157,13 +251,16 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
   }
   const plugin = {} as { default: { setup(context: typeof ctx): () => void } }
   init((name: string) => imports[name] ?? load(name), plugin)
-  t.after(plugin.default.setup(ctx))
+  const retire = plugin.default.setup(ctx)
+  t.after(retire)
 
   let step = 0
   return {
+    retire,
     line,
     reads,
     errors,
+    toasts,
     fail,
     released: () => released,
     plannedStatus: () => plannedStatus,
@@ -223,7 +320,8 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
       delta({ data: { sessionID: sessionID(), assistantMessageID, delta: "x".repeat(chars) } })
       t.mock.timers.tick(ms)
     },
-    finish(output: number) {
+    /** Close the turn with one completed assistant step; ids restart per mount. */
+    finish(output: number, usage: { input?: number; cacheRead?: number; cost?: number } = {}) {
       setMessages([
         { type: "user" },
         {
@@ -231,16 +329,60 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
           id: String(++step),
           model: { providerID: "p", id: "m" },
           time: { completed: Date.now() },
-          tokens: { input: 0, output, reasoning: 0, cache: { read: 0, write: 0 } },
+          cost: usage.cost ?? 0,
+          tokens: { input: usage.input ?? 0, output, reasoning: 0, cache: { read: usage.cacheRead ?? 0, write: 0 } },
         },
       ])
       setStatus("idle")
     },
-    stats() {
+    /** An assistant step aborted without a completion time. */
+    finishAborted() {
+      setMessages([
+        { type: "user" },
+        {
+          type: "assistant",
+          id: String(++step),
+          model: { providerID: "p", id: "m" },
+          time: {},
+          cost: 0.5,
+          tokens: { input: 100, output: 20, reasoning: 0, cache: { read: 1000, write: 0 } },
+        },
+      ])
+      setStatus("idle")
+    },
+    /** busy→idle over the messages as they are: a settle with nothing new. */
+    spin() {
+      setStatus("running")
+      setStatus("idle")
+    },
+    /** Fire the n-th captured click target (⚡ is 0, the token count is 1). */
+    click(n: number) {
+      assert.ok(mouse[n], `click target ${n} must be rendered`)
+      mouse[n]!()
+    },
+    /** The shared day ledger as the storage backends holds it right now. */
+    ledger(): Ledger | undefined {
+      return options.storage?.entries.get(LEDGER_KEY)?.value as Ledger | undefined
+    },
+    /** Mutations any mount has run against the shared storage. */
+    writes(): number {
+      return options.storage?.writes ?? 0
+    },
+    /** Whatever dialog is open right now (set by `click` and the openers). */
+    lastDialog: () => dialog,
+    stats(): string {
       assert.ok(openStats, "/pulsebar must be reachable from the prompt")
-      dialog = ""
+      dialog = undefined
       openStats()
-      return dialog
+      // Read through the accessor: the openStats call repopulates `dialog`,
+      // but the local control flow above has narrowed it away.
+      return currentDialog()?.message ?? ""
+    },
+    usage(): { title: string; message: string } | undefined {
+      assert.ok(openUsage, "/tokens must be reachable from the prompt")
+      dialog = undefined
+      openUsage()
+      return currentDialog()
     },
   }
 }

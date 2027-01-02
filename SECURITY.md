@@ -7,7 +7,9 @@ pulsebar is a terminal-only UI plugin. By design it:
 - spawns **no processes** (all data comes from the OpenCode host APIs over the host's own
   client);
 - makes **no network requests** of its own;
-- reads only host-provided session/location/VCS data and writes none to disk;
+- reads only host-provided session/location/VCS data; the only state it keeps is the usage ledger,
+  persisted through the host's plugin storage under `usage` in the plugin namespace. The plugin
+  writes no files of its own.
 - renders no remote markup — everything is plain text segments.
 
 ## Reporting a vulnerability

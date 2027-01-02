@@ -30,6 +30,9 @@ On a narrow terminal the same session degrades gracefully — the important part
 - **Stats one click away.** Click the `⚡` slot — or run `/pulsebar` — and the bar opens a dialog with
   the session's speed window: the last 20 turn averages as `avg`, `p50` and `p95`, plus a sparkline of
   the turns. The line stays one line; the numbers are asked for, never shouted.
+- **Token usage.** Click `N tok` or run `/tokens` for the latest request, session totals and
+  usage over the last 1, 7 and 30 local days. OpenCode stores daily totals for 92 days across
+  TUI restarts.
 - **Uncommitted changes without spawning git.** `+12 −3` comes from the host's VCS status —
   no subprocesses from the TUI, no polling cost beyond one host call per 5 seconds.
 - **Model variant and retry state.** The bar shows `model/variant` (e.g. `GPT-5/codex`)
@@ -79,7 +82,7 @@ Restart the OpenCode TUI. That is it — there is nothing to configure.
 | `124K/200K` | Used / total context tokens (shown when there is room) |
 | `⚡ ~ 62 t/s` | Speed: `~` live estimate while streaming, `✓` the finished turn's average, dim `0` when idle — click it for the session's stats |
 | `+12 −3` | Uncommitted changes (additions / deletions) |
-| `124K tok` | Total tokens this session |
+| `124K tok` | Total tokens this session — click it for the token usage dialog |
 | `cache  87%` | Share of the prompt served from cache |
 | `⏱ 3m 07s` | Session age |
 | `$1.23` | Session cost (reported, or estimated from token prices) |
@@ -111,6 +114,32 @@ turns 14 of 20
 
 The window holds 20 turn averages per session, resets when you switch sessions, and ignores turns
 that produced no output. It costs nothing to keep and never widens the line.
+
+## Token usage on demand
+
+The token count is an entry point too. Click it, or type `/tokens`, and the bar opens where the
+tokens went — the last request, this session, and three fixed periods:
+
+```text
+Token usage
+request  in 8.2K   out 1.4K   reas 907    cache 45K    $0.04
+session  in 61K    out 12K    reas 3.0K   cache 541K   $1.83
+today       1.2M tok     $2.59
+week       10.2M tok    $21.44
+month      19.4M tok    $40.71
+         ▁▇▅▂█▁▆▄▁▃
+```
+
+- `request` sums assistant steps since the most recent user message, synthetic message or
+  compaction. `session` uses the same totals and cost as the bar. When a reported cost is missing
+  or zero, the plugin uses model prices if available.
+- `today`, `week` and `month` cover the last 1, 7 and 30 local days. Opening a session counts its
+  visible completed steps, even if it predates installation. The plugin records new steps as
+  they finish and checks again at turn end. It remembers the last step recorded per session
+  to avoid counting it twice across TUIs.
+- The sparkline shows up to ten days with activity, oldest first.
+- `/pulsebar` stays the speed dialog; `/tokens` is the usage one. A host without plugin storage
+  just shows zeros for the periods — the bar never notices.
 
 ## How it compares
 
@@ -171,7 +200,8 @@ The plugin entry is `src/tui.tsx` (exported as `./tui`); everything worth testin
 - **Diff segment missing** — it appears only when the working tree is dirty, and only inside a git
   repository.
 - **Speed stats do not open on click** — the click needs mouse support in your terminal; type
-  `/pulsebar` instead. On a host without the dialog API the same numbers arrive as a toast.
+  `/pulsebar` (speed) or `/tokens` (usage) instead. On a host without the dialog API the same
+  numbers arrive as a toast.
 
 ## License
 
