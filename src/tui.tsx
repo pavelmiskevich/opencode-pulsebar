@@ -121,19 +121,13 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // or a hot reload retired this instance.
   const [now, setNow] = createSignal(Date.now())
   let diffAt = 0
-  let wasBusy = false
   const tick = () => {
     try {
       const stamp = Date.now()
       const active = busyActive()
       advance(stamp, active)
       setNow(stamp)
-      // Diff stats: every 5 seconds, plus immediately when a turn finishes.
-      if (stamp - diffAt >= 5_000 || (wasBusy && !active)) {
-        diffAt = stamp
-        void refreshDiff()
-      }
-      wasBusy = active
+      if (stamp - diffAt >= 5_000) void refreshDiff()
     } catch (error) {
       noteFailure("tick", error)
     }
@@ -419,8 +413,13 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // binary is never spawned from the TUI.
   const [diff, setDiff] = createSignal<{ add: number; del: number } | null>(null)
   let diffBusy = false
-  const refreshDiff = async () => {
-    if (diffBusy) return
+  let diffPending = false
+  const refreshDiff = async (turnEnded = false) => {
+    if (dead() || panelDown()) return
+    if (diffBusy) {
+      if (turnEnded) diffPending = true
+      return
+    }
     const dir = directoryPath()
     if (!dir) {
       // No repository, or the path read failed (already counted by `run`):
@@ -429,6 +428,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
       return
     }
     diffBusy = true
+    diffAt = Date.now()
     // An answer that arrives after this request lost its reason — the directory
     // changed, or the bar stopped — describes no bar: it shows nothing and, for a
     // rejection, counts no failure. The next refresh reads the current path again.
@@ -449,8 +449,22 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
       noteFailure("diff", error)
     } finally {
       diffBusy = false
+      if (diffPending) {
+        diffPending = false
+        void refreshDiff()
+      }
     }
   }
+
+  // A short turn can start and finish between two ticks.
+  createEffect(
+    on([sessionID, busy], ([id, status], previous) => {
+      if (id && previous?.[0] === id && status === "idle" &&
+          (previous[1] === "busy" || previous[1] === "retry")) {
+        void refreshDiff(true)
+      }
+    }),
+  )
 
   const directory = guarded("folder", () => {
     const value = directoryPath()
