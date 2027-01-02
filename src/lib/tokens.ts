@@ -24,8 +24,8 @@ export function sumTokens(tokens: Tokens): number {
     positiveOrZero(tokens.cache?.read) + positiveOrZero(tokens.cache?.write)
 }
 
-function positiveOrZero(value: number): number {
-  return Number.isFinite(value) && value > 0 ? value : 0
+export function positiveOrZero(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0
 }
 
 /** Cache hit rate: share of the prompt side that was served from cache, in percent. */

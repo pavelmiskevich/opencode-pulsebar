@@ -33,6 +33,12 @@ export function storageBackend(): StorageBackend {
 export type MountOptions = {
   /** Host plugin storage backed by this in-memory store. */
   storage?: StorageBackend
+  beforeWrite?: () => Promise<void>
+  useInitialDraft?: boolean
+  keepMounted?: boolean
+  sessionTokens?: unknown
+  sessionCost?: number
+  models?: unknown[]
   /** A storage API whose `store` call throws on the spot. */
   failStorage?: boolean
   /** No dialog API on the host at all: openers must fall back to toasts. */
@@ -43,7 +49,7 @@ export type MountOptions = {
   dialogRejects?: boolean
 }
 
-const LEDGER_KEY = "pulsebar/usage"
+const LEDGER_KEY = "usage"
 
 export function mount(t: TestContext, ...args: Array<string | MountOptions>) {
   const options: MountOptions = args.find((a): a is MountOptions => typeof a !== "string") ?? {}
@@ -127,7 +133,9 @@ export function mount(t: TestContext, ...args: Array<string | MountOptions>) {
     const backend = options.storage
     storage = {
       store(key, opts) {
-        const entry = backend.entries.get(key) ?? { value: JSON.parse(JSON.stringify(opts.initial)) as unknown }
+        if (key.includes("/")) throw new Error("Invalid storage segment")
+        // A host may use the supplied initial value as the mutable draft.
+        const entry = backend.entries.get(key) ?? { value: options.useInitialDraft ? opts.initial : structuredClone(opts.initial) }
         backend.entries.set(key, entry)
         return {
           get 0(): unknown {
@@ -135,6 +143,7 @@ export function mount(t: TestContext, ...args: Array<string | MountOptions>) {
           },
           1: async (mutate: (draft: never) => void): Promise<void> => {
             backend.writes++
+            if (options.beforeWrite) await options.beforeWrite()
             mutate(entry.value as never)
           },
         } as readonly [unknown, (mutate: (draft: never) => void) => Promise<void>]
@@ -147,9 +156,10 @@ export function mount(t: TestContext, ...args: Array<string | MountOptions>) {
       slot: ({ render }: { render: () => string }) =>
         solid.createRoot((dispose) => {
           line = render()
+          if (options.keepMounted) t.after(dispose)
           return () => {
             released++
-            dispose()
+            if (!options.keepMounted) dispose()
           }
         }),
       toast: {
@@ -189,12 +199,12 @@ export function mount(t: TestContext, ...args: Array<string | MountOptions>) {
     data: {
       session: {
         status: read("status", status),
-        get: read("session", () => ({ time: { created: 0 } })),
-        cost: read("cost", () => 1.25),
+        get: read("session", () => ({ time: { created: 0 }, tokens: options.sessionTokens })),
+        cost: read("cost", () => options.sessionCost ?? 1.25),
         message: { list: read("messages", messages) },
       },
       location: {
-        model: { list: read("model", () => []) },
+        model: { list: read("model", () => options.models ?? []) },
         vcs: { info: read("branch", () => ({ branch: { current: "main" } })) },
       },
       on: (name: string, handler: typeof delta & typeof reportStatus) => {
@@ -241,10 +251,12 @@ export function mount(t: TestContext, ...args: Array<string | MountOptions>) {
   }
   const plugin = {} as { default: { setup(context: typeof ctx): () => void } }
   init((name: string) => imports[name] ?? load(name), plugin)
-  t.after(plugin.default.setup(ctx))
+  const retire = plugin.default.setup(ctx)
+  t.after(retire)
 
   let step = 0
   return {
+    retire,
     line,
     reads,
     errors,

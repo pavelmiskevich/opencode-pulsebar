@@ -32,9 +32,9 @@ import {
 } from "./lib/rate.ts"
 import { planSegments, type PlanResult, type PlanStatus } from "./lib/plan.ts"
 import { pushTurn, statsLines } from "./lib/stats.ts"
-import { cacheHit, estimateCost, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
+import { cacheHit, estimateCost, positiveOrZero, sumTokens, ZERO_TOKENS, type Tokens } from "./lib/tokens.ts"
 import {
-  LEDGER_INITIAL,
+  cleanTokens,
   lastRequest,
   recordTurns,
   usageLines,
@@ -164,19 +164,13 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     return value ? props.ctx.data.session.message.list(value) : undefined
   })
 
-  // Durable day ledger: persisted by the host, shared between running TUIs.
-  // A host without storage (or a store that refuses the key) leaves the panel
-  // alive with an in-memory copy — the dialog then shows zeros, no crash.
-  let usageStore: readonly [Ledger, (mutate: (draft: Ledger) => void) => Promise<void>] | undefined
-  if (typeof props.ctx.storage?.store === "function") {
-    try {
-      usageStore = props.ctx.storage.store<Ledger>("pulsebar/usage", { initial: LEDGER_INITIAL })
-    } catch (error) {
-      // Only a real host store refusing this key is a failure; a host that
-      // has no storage at all simply never gets here.
-      noteFailure("usage", error)
-    }
-  }
+  // Give each host a fresh draft, even when it mutates the initial object directly.
+  const usageStore = run("usage", () => {
+    const storage = props.ctx.storage
+    if (typeof storage?.store !== "function") return undefined
+    // OpenCode adds the plugin namespace and rejects slashes in storage keys.
+    return storage.store<Ledger>("usage", { initial: { version: 1, days: {}, seen: {} } })
+  })
 
   /** Last assistant step with output — source of the model label and context usage. */
   const step = guarded<Step | undefined>("messages", () => {
@@ -197,13 +191,16 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     }
   })
 
+  const models = guarded("model", () => {
+    const loc = location()
+    return loc ? props.ctx.data.location.model.list(loc) : undefined
+  })
+  const modelFor = (provider: string, id: string) =>
+    models()?.find((item) => item.providerID === provider && (item.modelID === id || item.id === id))
+
   const model = guarded("model", () => {
     const current = step()
-    const loc = location()
-    if (!current || !loc) return undefined
-    return (props.ctx.data.location.model.list(loc) ?? []).find(
-      (item) => item.providerID === current.providerID && (item.modelID === current.modelID || item.id === current.modelID),
-    )
+    return current ? modelFor(current.providerID, current.modelID) : undefined
   })
 
   const label = guarded("model", () => {
@@ -316,45 +313,49 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   /** Turn averages of this session, newest last: the window the dialog reads. */
   const [turns, setTurns] = createSignal<number[]>([])
 
-  /**
-   * Fold this session's completed steps into the day ledger. The watermark in
-   * the ledger keeps a step counted once even when two TUIs settle it or the
-   * same settle runs twice; steps without a completion time (aborted) carry no
-   * day to attribute and are skipped. Runs inside the settle, so a throw lands
-   * in the tick's or the edge effect's guard, not on the user.
-   */
+  type Assistant = Extract<NonNullable<ReturnType<typeof messages>>[number], { type: "assistant" }>
+  const stepUsage = (message: Assistant) => {
+    const tokens = cleanTokens(message.tokens)
+    const direct = positiveOrZero(message.cost)
+    if (direct) return { tokens, cost: direct }
+    const prices = message.model && modelFor(message.model.providerID, message.model.id)?.cost?.[0]
+    return { tokens, cost: prices ? estimateCost(tokens, prices) : 0 }
+  }
+
+  // Completion and the idle edge can see the same step before the host applies
+  // a write. Suppress that duplicate only while its mutation is outstanding.
+  const pendingUsage = new Map<string, string>()
+  const stopped = () => dead() || panelDown()
   const recordUsage = (stamp: number) => {
-    const id = sessionID()
-    if (!id || !usageStore) return
-    const entries: TurnEntry[] = []
-    for (const message of messages() ?? []) {
-      if (message.type !== "assistant") continue
-      const completed = message.time?.completed
-      const tokens = message.tokens
-      if (completed === undefined || !tokens) continue
-      entries.push({
-        id: String(message.id),
-        time: Number(completed),
-        tokens: {
-          input: tokens.input,
-          output: tokens.output,
-          reasoning: tokens.reasoning,
-          cache: { read: tokens.cache.read, write: tokens.cache.write },
-        },
-        cost: message.cost ?? 0,
+    if (!usageStore || stopped()) return
+    run("usage", () => {
+      const id = sessionID()
+      if (!id) return
+      const entries: TurnEntry[] = []
+      for (const message of messages() ?? []) {
+        if (message.type !== "assistant" || message.time?.completed == null || !message.tokens) continue
+        entries.push({ id: message.id, time: message.time.completed, ...stepUsage(message) })
+      }
+      const last = entries.at(-1)?.id
+      if (!last || pendingUsage.get(id) === last) return
+      const current = usageStore[0]
+      if (recordTurns(current, id, entries, stamp) === current || stopped()) return
+
+      // Recheck on the shared draft in case another TUI has already recorded it.
+      const write = usageStore[1]((draft) => {
+        if (stopped()) return
+        const next = recordTurns(draft, id, entries, stamp)
+        if (next !== draft) Object.assign(draft, next)
       })
-    }
-    // Idle settles keep calling this every second: when the fold is a no-op
-    // the shared draft already holds the watermark, so skip the write entirely.
-    const current = usageStore[0]
-    if (recordTurns(current, id, entries, stamp) === current) return
-    // The mutation runs against the shared draft, so the watermark check and
-    // the write are one atomic step across every TUI writing this key; a draft
-    // another TUI already brought up to date stays untouched.
-    void usageStore[1]((draft) => {
-      const next = recordTurns(draft, id, entries, stamp)
-      if (next !== draft) Object.assign(draft, next)
-    }).catch((error) => noteFailure("usage", error))
+      pendingUsage.set(id, last)
+      void write
+        .catch((error) => {
+          if (!stopped()) noteFailure("usage", error)
+        })
+        .finally(() => {
+          if (pendingUsage.get(id) === last) pendingUsage.delete(id)
+        })
+    })
   }
 
   /** Turn over: measure its average, excluding every pause spent on tools. */
@@ -431,17 +432,10 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     }
   })
 
-  // A completed step must reach the ledger even when no busy→idle edge was
-  // seen (the bar mounted mid-session, or the settle raced the status flip).
-  // The watermark makes every repeated fold a no-op, so firing on each
-  // completion edge is safe.
+  // Also capture history on opening a session and steps that finish after idle.
   createEffect(
     on(completedStep, (done) => {
-      try {
-        if (done) recordUsage(Date.now())
-      } catch (error) {
-        noteFailure("usage", error)
-      }
+      if (done && !stopped()) recordUsage(Date.now())
     }),
   )
 
@@ -603,19 +597,14 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // ------------------------------------------------------------- statistics
   const tell = (message: string) => run("toast", () => props.ctx.ui.toast.show({ message, variant: "info" }))
 
-  /**
-   * The session's speed window in a host dialog. Guarded: a host without the
-   * dialog API, or a dialog that fails, degrades to a toast — the bar itself
-   * keeps rendering.
-   */
-  const openStats = () => {
-    const message = statsLines(turns(), rate()).join("\n")
+  const showStats = (title: string, message: string) => {
     try {
-      void props.ctx.ui.dialog.alert({ title: "Token speed", message }).catch(() => tell(message))
+      void props.ctx.ui.dialog.alert({ title, message }).catch(() => tell(message))
     } catch {
       tell(message)
     }
   }
+  const openStats = () => showStats("Token speed", statsLines(turns(), rate()).join("\n"))
 
   /**
    * Tokens of the last request, this session and the ledger periods in a
@@ -626,11 +615,9 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     let message: string
     try {
       const request = lastRequest(
-        (messages() ?? []).map((m) => ({
-          type: m.type,
-          tokens: m.type === "assistant" ? m.tokens : undefined,
-          cost: m.type === "assistant" ? m.cost ?? 0 : 0,
-        })),
+        (messages() ?? []).map((m) =>
+          m.type === "assistant" ? { type: m.type, ...stepUsage(m) } : { type: m.type },
+        ),
       )
       message = usageLines(usageStore?.[0], Date.now(), request, {
         tokens: tokens() ?? ZERO_TOKENS,
@@ -640,11 +627,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
       noteFailure("usage", error)
       message = usageLines(undefined, Date.now(), undefined, { tokens: ZERO_TOKENS, cost: 0 }).join("\n")
     }
-    try {
-      void props.ctx.ui.dialog.alert({ title: "Token usage", message }).catch(() => tell(message))
-    } catch {
-      tell(message)
-    }
+    showStats("Token usage", message)
   }
 
   // `/pulsebar` is the keyboard path to the same numbers; clicking the ⚡

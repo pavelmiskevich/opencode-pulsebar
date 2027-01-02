@@ -8,8 +8,8 @@ pulsebar is a terminal-only UI plugin. By design it:
   client);
 - makes **no network requests** of its own;
 - reads only host-provided session/location/VCS data; the only state it keeps is the usage ledger,
-  persisted exclusively through the host's plugin storage under `pulsebar/usage` — it writes no
-  files of its own;
+  persisted through the host's plugin storage under `usage` in the plugin namespace. The plugin
+  writes no files of its own.
 - renders no remote markup — everything is plain text segments.
 
 ## Reporting a vulnerability

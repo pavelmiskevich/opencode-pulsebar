@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert"
 import { test, type TestContext } from "node:test"
-import { dayKey } from "../src/lib/usage.ts"
+import { dayKey, LEDGER_INITIAL } from "../src/lib/usage.ts"
 import { mount, storageBackend } from "./tui-host.ts"
 
 // Date is mocked, so Date.now() inside the test is the fake clock's time.
@@ -8,6 +8,104 @@ const today = (_t: TestContext) => dayKey(Date.now())
 const DAY_MS = 86_400_000
 /** One finished step rich enough to tell the dialog rows apart. */
 const turn = { input: 100, cacheRead: 1000, cost: 0.5 }
+
+const partial = { input: 10, output: 4, reasoning: 2 }
+function step(id: string, completed: number | null = Date.now(), cost = 0, model = "m") {
+  return { id, type: "assistant", model: { providerID: "p", id: model }, time: { completed }, tokens: partial, cost }
+}
+
+test("missing cache on messages and session preserves the dialog, ledger and failure budget", (t) => {
+  const bar = mount(t, { storage: storageBackend(), sessionTokens: partial })
+  bar.start()
+  bar.setMessages([step("1"), step("2", Date.now(), 0.5)])
+  assert.equal(bar.ledger()?.days[today(t)]?.output, 8)
+  bar.setStatus("idle")
+  const text = bar.usage()!.message
+  assert.match(text, /^request\s+in 20\s+out 8\s+reas 4\s+cache 0\s+\$0\.50/m)
+  assert.match(text, /^session\s+in 10\s+out 4\s+reas 2\s+cache 0\s+\$1\.25/m)
+  assert.match(text, /^today\s+32 tok\s+\$0\.50/m)
+  assert.deepEqual(bar.errors, [])
+  bar.fail(["branch", "cost"])
+  assert.equal(bar.released(), 0)
+})
+
+test("null completion time is skipped even when surrounded by completed steps", (t) => {
+  const bar = mount(t, { storage: storageBackend() })
+  bar.start()
+  const steps = [step("1"), step("2", null, 5), step("3")]
+  bar.setMessages(steps.map((item) => ({ ...item, tokens: { ...partial, cache: { read: 0, write: 0 } } })))
+  bar.setStatus("idle")
+  assert.equal(bar.ledger()?.days[today(t)]?.output, 8)
+  assert.equal(bar.ledger()?.days[today(t)]?.cost, 0)
+  assert.equal(bar.ledger()?.seen.a?.id, "3")
+})
+
+test("the request and ledger use each step's own model price unless a cost is reported", (t) => {
+  const models = ["m", "other"].map((id, i) => ({
+    id, providerID: "p", cost: [{ input: 0, output: (i + 1) * 100_000, cache: { read: 0, write: 0 } }],
+  }))
+  const bar = mount(t, { storage: storageBackend(), sessionTokens: partial, sessionCost: 0, models })
+  bar.setMessages([step("1")])
+  assert.equal(bar.usage()!.message.match(/\$0\.60/g)?.length, 5)
+  bar.setMessages([step("1"), step("2", Date.now(), 0, "other"), step("3", Date.now(), 0.25)])
+  const text = bar.usage()!.message
+  assert.match(text, /^request.*\$2\.05$/m)
+  assert.match(text, /^today.*\$2\.05$/m)
+  assert.equal(bar.writes(), 2)
+})
+
+test("an asynchronous write rejection counts once and leaves a later retry possible", async (t) => {
+  let reject = true
+  const bar = mount(t, { storage: storageBackend(), beforeWrite: async () => {
+    if (reject) throw new Error("write rejected")
+  } })
+  bar.start()
+  bar.finish(20, turn)
+  await bar.settle()
+  assert.equal(bar.writes(), 1)
+  assert.match(bar.errors[0]!, /segment "usage" failed: write rejected/)
+  reject = false
+  bar.spin()
+  await bar.settle()
+  assert.equal(bar.ledger()?.days[today(t)]?.output, 20)
+  bar.fail(["branch"])
+  assert.equal(bar.released(), 0)
+})
+
+for (const stop of ["retire", "shutdown"]) {
+  test(`${stop} prevents new writes and silences late storage failures`, async (t) => {
+    const pending = Promise.withResolvers<void>()
+    const bar = mount(t, { storage: storageBackend(), keepMounted: true, beforeWrite: () => pending.promise })
+    bar.finish(10, turn)
+    if (stop === "retire") bar.retire()
+    else bar.fail(["branch", "cost", "theme"])
+    assert.equal(bar.released(), 1)
+    const errors = [...bar.errors]
+    bar.start()
+    bar.finish(5, turn)
+    pending.reject(new Error("obsolete write"))
+    await bar.settle()
+    assert.equal(bar.writes(), 1)
+    assert.deepEqual(bar.errors, errors)
+  })
+}
+
+test("a delayed storage draft is left untouched after retirement", async (t) => {
+  const pending = Promise.withResolvers<void>()
+  const bar = mount(t, { storage: storageBackend(), beforeWrite: () => pending.promise })
+  bar.finish(20, turn)
+  bar.retire()
+  pending.resolve()
+  await bar.settle()
+  assert.deepEqual(bar.ledger()?.days, {})
+})
+
+test("the host can mutate its initial draft without changing the module default", (t) => {
+  const bar = mount(t, { storage: storageBackend(), useInitialDraft: true })
+  bar.finish(20, turn)
+  assert.equal(bar.ledger()?.days[today(t)]?.output, 20)
+  assert.deepEqual(LEDGER_INITIAL, { version: 1, days: {}, seen: {} })
+})
 
 test("settle records completed steps into today's bucket", (t) => {
   const bar = mount(t, { storage: storageBackend() })
@@ -95,7 +193,7 @@ test("a stale shared ledger is pruned before the new step lands", (t) => {
   const bar = mount(t, { storage: backend })
   // Seed after mount so the mocked clock defines "stale".
   const stale = Date.now() - 95 * DAY_MS
-  backend.entries.get("pulsebar/usage")!.value = {
+  backend.entries.get("usage")!.value = {
     version: 1,
     days: { [dayKey(stale)]: { input: 9, output: 9, reasoning: 0, cacheRead: 0, cacheWrite: 0, cost: 9 } },
     seen: { a: { id: "0", at: stale } },

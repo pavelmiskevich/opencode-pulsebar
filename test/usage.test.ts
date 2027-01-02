@@ -230,6 +230,48 @@ test("ZERO_DAY is frozen and never mutated", () => {
 
 test("LEDGER_INITIAL is the documented empty ledger", () => {
   assert.deepEqual(LEDGER_INITIAL, { version: 1, days: {}, seen: {} })
+  for (const value of [LEDGER_INITIAL, LEDGER_INITIAL.days, LEDGER_INITIAL.seen]) assert.ok(Object.isFrozen(value))
+})
+
+test("a 09:00 watermark survives the entire oldest retained calendar day", () => {
+  const first = day("2026-01-01", 9)
+  const stamp = day("2026-04-02", 18)
+  const entries = [turn("one", first, tok(7, 1))]
+  const base = recordTurns(LEDGER_INITIAL, "a", entries, first)
+  const next = recordTurns(base, "b", [turn("m1", stamp, tok(5))], stamp)
+  assert.deepEqual(next.seen.a, base.seen.a)
+  assert.equal(recordTurns(next, "a", entries, stamp).days["2026-01-01"].input, 7)
+  const tomorrow = day("2026-04-03", 1)
+  const expired = recordTurns(next, "b", [turn("m2", tomorrow, tok(1))], tomorrow)
+  assert.equal(expired.days["2026-01-01"], undefined)
+  assert.equal(expired.seen.a, undefined)
+})
+
+test("counts are non-negative integers and prices keep their fractions", () => {
+  const stamp = day("2026-12-17")
+  const dirty = { ...ZERO_DAY, input: -20, output: 4.9, cacheRead: -1, cacheWrite: 5.5, cost: -2 }
+  const base: Ledger = { version: 1, days: { [dayKey(stamp)]: dirty }, seen: {} }
+  assert.deepEqual(periodTotals(base, 1, stamp), { ...ZERO_DAY, output: 4, cacheWrite: 5 })
+  const tokens = tok(9.9, -7, 2.3, -10, 1.1)
+  const next = recordTurns(base, "a", [turn("one", stamp, tokens, 0.35)], stamp)
+  assert.deepEqual(next.days[dayKey(stamp)], { ...ZERO_DAY, input: 9, output: 4, reasoning: 2, cacheWrite: 6, cost: 0.35 })
+  assert.deepEqual(lastRequest([{ type: "assistant", tokens, cost: -9 }]), { tokens: tok(9, 0, 2, 0, 1), cost: 0 })
+})
+
+test("invalid recording clocks cannot create a bogus day or watermark", () => {
+  for (const stamp of [NaN, Infinity, -Infinity, -1, 0, Number.MAX_VALUE]) {
+    assert.equal(recordTurns(LEDGER_INITIAL, "a", [turn("one", stamp, tok(5))], stamp), LEDGER_INITIAL)
+  }
+})
+
+test("a synthetic or compaction request starts a new group of assistant steps", () => {
+  for (const type of ["synthetic", "compaction"]) {
+    const result = lastRequest([
+      { type: "user" }, { type: "assistant", tokens: tok(100) }, { type },
+      { type: "assistant", tokens: tok(5) }, { type: "assistant", tokens: tok(7) },
+    ])
+    assert.equal(result?.tokens.input, 12)
+  }
 })
 
 // ————— The request row and the dialog text —————

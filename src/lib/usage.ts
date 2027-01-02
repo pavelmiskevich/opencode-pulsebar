@@ -7,7 +7,7 @@
  */
 import { compact, field, money } from "./format.ts"
 import { sparkline } from "./stats.ts"
-import type { Tokens } from "./tokens.ts"
+import { positiveOrZero, type Tokens } from "./tokens.ts"
 
 /** Everything one local day cost: token parts and money. */
 export type DayUsage = {
@@ -47,7 +47,11 @@ export type Ledger = {
   seen: Record<string, SeenMark>
 }
 
-export const LEDGER_INITIAL: Ledger = { version: 1, days: {}, seen: {} }
+export const LEDGER_INITIAL: Ledger = Object.freeze({
+  version: 1,
+  days: Object.freeze({}),
+  seen: Object.freeze({}),
+})
 
 /** Buckets and watermarks older than this many local days drop on every record. */
 export const RETENTION_DAYS = 92
@@ -70,9 +74,14 @@ function shiftDays(stamp: number, days: number): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() - days, 12).getTime()
 }
 
-/** Only finite numbers survive; anything else reads as zero. */
-function finite(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0
+function tokenCount(value: unknown): number {
+  const count = Math.trunc(positiveOrZero(value))
+  return Number.isSafeInteger(count) ? count : 0
+}
+
+function timestamp(value: unknown): number {
+  const at = positiveOrZero(value)
+  return Number.isFinite(new Date(at).getTime()) ? at : 0
 }
 
 /** Object view of a value the persisted draft may have lost its shape on. */
@@ -82,37 +91,39 @@ function record(value: unknown): Record<string, unknown> {
 
 /** A plausible bucket key: what `dayKey` could have produced. */
 function isDayKey(key: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(key)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(key)) return false
+  return dayKey(new Date(`${key}T12:00:00`).getTime()) === key
 }
 
 /** One day bucket read out of a possibly corrupt draft. */
 function cleanDay(value: unknown): DayUsage {
   const day = record(value)
   return {
-    input: finite(day.input),
-    output: finite(day.output),
-    reasoning: finite(day.reasoning),
-    cacheRead: finite(day.cacheRead),
-    cacheWrite: finite(day.cacheWrite),
-    cost: finite(day.cost),
+    input: tokenCount(day.input),
+    output: tokenCount(day.output),
+    reasoning: tokenCount(day.reasoning),
+    cacheRead: tokenCount(day.cacheRead),
+    cacheWrite: tokenCount(day.cacheWrite),
+    cost: positiveOrZero(day.cost),
   }
 }
 
 /** One watermark, or undefined when the stored value is no longer one. */
 function cleanMark(value: unknown): SeenMark | undefined {
   const mark = record(value)
-  return typeof mark.id === "string" ? { id: mark.id, at: finite(mark.at) } : undefined
+  const at = timestamp(mark.at)
+  return typeof mark.id === "string" && mark.id && at > 0 ? { id: mark.id, at } : undefined
 }
 
 /** Token parts, cleaned of anything a corrupt draft could hold. */
-function cleanTokens(value: unknown): Tokens {
+export function cleanTokens(value: unknown): Tokens {
   const tokens = record(value)
   const cache = record(tokens.cache)
   return {
-    input: finite(tokens.input),
-    output: finite(tokens.output),
-    reasoning: finite(tokens.reasoning),
-    cache: { read: finite(cache.read), write: finite(cache.write) },
+    input: tokenCount(tokens.input),
+    output: tokenCount(tokens.output),
+    reasoning: tokenCount(tokens.reasoning),
+    cache: { read: tokenCount(cache.read), write: tokenCount(cache.write) },
   }
 }
 
@@ -140,38 +151,34 @@ export function recordTurns(
   entries: readonly TurnEntry[],
   stamp: number,
 ): Ledger {
+  if (!timestamp(stamp)) return ledger
   const watermark = cleanMark(record(ledger?.seen)[sessionID])
   const fresh = unrecorded(entries, watermark?.id)
   if (fresh.length === 0) return ledger
+  const cutoff = dayKey(shiftDays(stamp, RETENTION_DAYS - 1))
   const days: Record<string, DayUsage> = {}
   for (const [key, bucket] of Object.entries(record(ledger?.days))) {
-    if (isDayKey(key)) days[key] = cleanDay(bucket)
+    if (key >= cutoff && isDayKey(key)) days[key] = cleanDay(bucket)
   }
-  let lastID = watermark?.id
   for (const entry of fresh) {
-    const when = finite(entry.time ?? Number.NaN)
-    const bucket: DayUsage = { ...(days[dayKey(when > 0 ? when : stamp)] ?? ZERO_DAY) }
+    const key = dayKey(timestamp(entry.time) || stamp)
+    if (key < cutoff) continue
+    const bucket = days[key] ?? { ...ZERO_DAY }
     const parts = cleanTokens(entry.tokens)
     bucket.input += parts.input
     bucket.output += parts.output
     bucket.reasoning += parts.reasoning
     bucket.cacheRead += parts.cache.read
     bucket.cacheWrite += parts.cache.write
-    bucket.cost += finite(entry.cost)
-    days[dayKey(when > 0 ? when : stamp)] = bucket
-    lastID = entry.id
-  }
-  const horizon = shiftDays(stamp, RETENTION_DAYS - 1)
-  const cutoff = dayKey(horizon)
-  for (const key of Object.keys(days)) {
-    if (key < cutoff) delete days[key]
+    bucket.cost += positiveOrZero(entry.cost)
+    days[key] = bucket
   }
   const seen: Record<string, SeenMark> = {}
   for (const [id, value] of Object.entries(record(ledger?.seen))) {
     const mark = cleanMark(value)
-    if (mark !== undefined && mark.at >= horizon) seen[id] = mark
+    if (mark && dayKey(mark.at) >= cutoff) seen[id] = mark
   }
-  seen[sessionID] = { id: lastID ?? "", at: finite(stamp) }
+  seen[sessionID] = { id: fresh[fresh.length - 1].id, at: stamp }
   return { version: 1, days, seen }
 }
 
@@ -195,8 +202,7 @@ export function periodTotals(ledger: Ledger, days: number, now: number): DayUsag
 export type RequestUsage = { tokens: Tokens; cost: number }
 
 /**
- * The tokens and cost of the last request: every assistant step after the
- * last user message — or all steps when the list has no user message yet.
+ * The latest user, synthetic or compaction request starts a group of steps.
  * Undefined when there is no assistant step to speak of.
  */
 export function lastRequest(
@@ -204,7 +210,8 @@ export function lastRequest(
 ): RequestUsage | undefined {
   let from = 0
   for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i]!.type === "user") {
+    const type = messages[i]!.type
+    if (type === "user" || type === "synthetic" || type === "compaction") {
       from = i + 1
       break
     }
@@ -223,7 +230,7 @@ export function lastRequest(
       tokens.cache.read += parts.cache.read
       tokens.cache.write += parts.cache.write
     }
-    cost += finite(message.cost)
+    cost += positiveOrZero(message.cost)
   }
   return steps === 0 ? undefined : { tokens, cost }
 }
@@ -243,7 +250,8 @@ function head(label: string): string {
  * widest `compact` value ("100.0M"), so the next label always keeps its
  * separating space.
  */
-function detail(tokens: Tokens, cost: number): string {
+function detail(raw: Tokens, cost: number): string {
+  const tokens = cleanTokens(raw)
   const cache = tokens.cache.read + tokens.cache.write
   const column = (value: number): string => compact(value).padEnd(7)
   return `in ${column(tokens.input)}out ${column(tokens.output)}reas ${column(

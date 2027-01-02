@@ -30,10 +30,9 @@ On a narrow terminal the same session degrades gracefully — the important part
 - **Stats one click away.** Click the `⚡` slot — or run `/pulsebar` — and the bar opens a dialog with
   the session's speed window: the last 20 turn averages as `avg`, `p50` and `p95`, plus a sparkline of
   the turns. The line stays one line; the numbers are asked for, never shouted.
-- **Token usage, also one click away.** Click the `N tok` segment — or run `/tokens` — for the last
-  request, this session, and exact today / 7-day / 30-day totals from a day-by-day ledger kept in the
-  host's plugin storage: it survives restarts, counts every step exactly once even across two running
-  TUIs, and keeps the last 92 days. The bar itself gains no new segment.
+- **Token usage.** Click `N tok` or run `/tokens` for the latest request, session totals and
+  usage over the last 1, 7 and 30 local days. OpenCode stores daily totals for 92 days across
+  TUI restarts.
 - **Uncommitted changes without spawning git.** `+12 −3` comes from the host's VCS status —
   no subprocesses from the TUI, no polling cost beyond one host call per 5 seconds.
 - **Model variant and retry state.** The bar shows `model/variant` (e.g. `GPT-5/codex`)
@@ -131,14 +130,14 @@ month      19.4M tok    $40.71
          ▁▇▅▂█▁▆▄▁▃
 ```
 
-- `request` is the turn you just ran, summed live from the message list; `session` is the host's
-  session totals. Neither is stored anywhere.
-- `today`, `week` and `month` sum a durable ledger: one bucket per local day, folded in when a turn
-  settles. It covers every session the plugin sees — any project, several TUIs at once, each step
-  counted once — survives TUI restarts, and keeps the last 92 days. A session opened before the
-  install still contributes the steps its message list holds: they fold in at its first settle.
-- The sparkline is the last ten days the ledger saw, oldest on the left, scaled to its own low and
-  high.
+- `request` sums assistant steps since the most recent user message, synthetic message or
+  compaction. `session` uses the same totals and cost as the bar. When a reported cost is missing
+  or zero, the plugin uses model prices if available.
+- `today`, `week` and `month` cover the last 1, 7 and 30 local days. Opening a session counts its
+  visible completed steps, even if it predates installation. The plugin records new steps as
+  they finish and checks again at turn end. It remembers the last step recorded per session
+  to avoid counting it twice across TUIs.
+- The sparkline shows up to ten days with activity, oldest first.
 - `/pulsebar` stays the speed dialog; `/tokens` is the usage one. A host without plugin storage
   just shows zeros for the periods — the bar never notices.
 
