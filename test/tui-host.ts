@@ -38,11 +38,13 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
     }
   }
   let released = 0
+  let reportStatus: (event: { data: { sessionID: string; status: { type: string } } }) => void
+  let plannedStatus: PlanInput["status"]
   let line = ""
   const [sessionID, switchTo] = solid.createSignal("a")
   const [status, setStatus] = solid.createSignal("idle")
   const [messages, setMessages] = solid.createSignal<unknown[]>([])
-  let delta: (event: { data: { sessionID: string; delta: string } }) => void
+  let delta: (event: { data: { sessionID: string; assistantMessageID: string; delta: string } }) => void
   let openStats: (() => void) | undefined
   let dialog = ""
   const theme = read("theme", () => ({}))
@@ -115,9 +117,10 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
         model: { list: read("model", () => []) },
         vcs: { info: read("branch", () => ({ branch: { current: "main" } })) },
       },
-      on: (name: string, handler: typeof delta) => {
+      on: (name: string, handler: typeof delta & typeof reportStatus) => {
         if (initialFailures.includes(name)) throw new Error(`${name} unavailable`)
         if (name === "session.text.delta") delta = handler
+        if (name === "session.status") reportStatus = handler
         return () => {}
       },
     },
@@ -128,9 +131,18 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
     if (typeof tag === "function" && tag !== solid.Show) return tag(props)
     return [props.children].flat().join("")
   }
+  const speed = load("./lib/rate.ts") as typeof import("../src/lib/rate.ts")
+  let ratio = 0
   const planner = load("./lib/plan.ts") as typeof import("../src/lib/plan.ts")
   const imports: Record<string, unknown> = {
     "solid-js": solid,
+    "./lib/rate.ts": {
+      ...speed,
+      sampleRate: (chars: number, seconds: number, coefficient: number) => {
+        ratio = coefficient
+        return speed.sampleRate(chars, seconds, coefficient)
+      },
+    },
     "@opencode/plugin/tui": { Plugin: { define: (plugin: unknown) => plugin } },
     "@opentui/solid": { useTerminalDimensions: () => () => ({ width: 100 }) },
     "@opentui/solid/jsx-runtime": { jsx, jsxs: jsx },
@@ -138,6 +150,7 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
       ...planner,
       planSegments: (input: PlanInput) => {
         diffText = input.diffText
+        plannedStatus = input.status
         return planner.planSegments(input)
       },
     },
@@ -153,6 +166,10 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
     errors,
     fail,
     released: () => released,
+    plannedStatus: () => plannedStatus,
+    statusEvent(sessionID: string, type: string) {
+      reportStatus({ data: { sessionID, status: { type } } })
+    },
     cleared: () => cleared.mock.callCount(),
     switchTo,
     setMessages,
@@ -194,8 +211,16 @@ export function mount(t: TestContext, ...initialFailures: string[]) {
       setMessages([{ type: "user" }])
       setStatus("running")
     },
-    stream(chars: number, ms: number) {
-      delta({ data: { sessionID: sessionID(), delta: "x".repeat(chars) } })
+    ratio: () => ratio,
+    assistant(id: string, model: string, variant: string, output?: number) {
+      setMessages([{
+        type: "assistant", id, model: { providerID: "p", id: model, variant },
+        time: { completed: output === undefined ? undefined : Date.now() },
+        tokens: { input: 0, output: output ?? 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      }])
+    },
+    stream(chars: number, ms: number, assistantMessageID = String(step + 1)) {
+      delta({ data: { sessionID: sessionID(), assistantMessageID, delta: "x".repeat(chars) } })
       t.mock.timers.tick(ms)
     },
     finish(output: number) {

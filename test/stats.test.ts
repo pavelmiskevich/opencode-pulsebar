@@ -3,6 +3,13 @@ import { test } from "node:test"
 
 import { STATS_WINDOW, pushTurn, sparkline, speedStats, statsLines } from "../src/lib/stats.ts"
 
+test("non-finite current speed has the same column width and mark as zero", () => {
+  const zero = statsLines([25], { value: 0, phase: "idle" })
+  for (const value of [NaN, Infinity, -Infinity]) {
+    assert.deepEqual(statsLines([25], { value, phase: "live" }), zero)
+  }
+})
+
 // ------------------------------------------------------------- the window
 
 test("pushTurn: appends a turn and keeps the newest last", () => {

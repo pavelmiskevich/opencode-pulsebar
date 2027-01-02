@@ -21,6 +21,26 @@ test("package exports a root entry so the host instantiates the plugin", () => {
   assert.ok(existsSync(path.join(root, entry)), `root entry ${entry} must exist`)
 })
 
+test("both root versions in the lockfile match the package", () => {
+  const manifest = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8"))
+  const lock = JSON.parse(readFileSync(path.join(root, "package-lock.json"), "utf8"))
+  assert.equal(lock.version, manifest.version)
+  assert.equal(lock.packages[""].version, manifest.version)
+})
+
+test("package readers can reach the other language and documentation on GitHub", () => {
+  const base = "https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/"
+  for (const suffix of ["", ".ru"]) {
+    const readme = readFileSync(path.join(root, `README${suffix}.md`), "utf8")
+    const other = suffix ? "README.md" : "README.ru.md"
+    for (const file of [other, `docs/MANUAL${suffix}.md`, "CHANGELOG.md", "CONTRIBUTING.md"]) {
+      assert.ok(readme.includes(`](${base}${file})`), file)
+      assert.ok(existsSync(path.join(root, file)), file)
+    }
+    assert.doesNotMatch(readme, /\]\(\.\//)
+  }
+})
+
 test("package exports the tui entry at the documented subpath", () => {
   assert.equal(pkg.exports?.["./tui"], "./src/tui.tsx")
   assert.ok(existsSync(path.join(root, pkg.exports["./tui"])))
