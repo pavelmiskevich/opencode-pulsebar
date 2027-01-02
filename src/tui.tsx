@@ -95,8 +95,9 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   let guard: Failure[] = []
   const noteFailure = (name: string, error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error)
-    if (reasonFor(guard, name) === undefined) console.error(`[pulsebar] segment "${name}" failed: ${reason}`)
-    guard = recordFailure(guard, { name, at: Date.now(), reason })
+    const at = Date.now()
+    if (reasonFor(guard, name, at) === undefined) console.error(`[pulsebar] segment "${name}" failed: ${reason}`)
+    guard = recordFailure(guard, { name, at, reason })
     if (isDown(guard)) setPanelDown(true)
   }
   const run = <T,>(name: string, compute: () => T): T | undefined => {

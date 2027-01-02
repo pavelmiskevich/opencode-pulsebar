@@ -157,7 +157,8 @@ TUI, not just the plugin. Three layers keep that from happening:
 
 - **Segment guard.** Every value read from the host is computed behind a guard. A segment that
   throws hides itself and the line keeps its shape with a fixed fallback (`$0.00`, `0s`, a dim
-  `0 t/s`); the first reason is written to the host log once, not per render.
+  `0 t/s`). The host logs the first failure of each segment. It logs that segment again
+  after more than five minutes without a failure in that segment.
 - **Panel shutdown.** Three segment failures within 5 minutes stop every timer and hand the footer
   slot back to the host — a segment throwing on every render cannot keep hammering the interface.
   The shutdown reason goes to the log next to the individual failure reasons.
