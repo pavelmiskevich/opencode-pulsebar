@@ -16,6 +16,8 @@ All notable changes to this project are documented here. The format follows
   left behind, or that arrives after the panel stopped, is dropped instead of shown or counted.
 - The diff refreshes as soon as a turn finishes, even between ticks. If a request is still
   running, the bar queues one follow-up.
+- Changing directories clears the diff and starts a fresh request immediately. VCS polling
+  pauses on the home screen.
 - Typing `/pulsebar` now opens speed statistics from the prompt on both the home screen
   and the session screen.
 - Switching sessions clears the previous session's retry indicator.

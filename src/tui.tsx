@@ -412,27 +412,21 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   // Uncommitted changes as +N −N, read from the host's VCS status — the git
   // binary is never spawned from the TUI.
   const [diff, setDiff] = createSignal<{ add: number; del: number } | null>(null)
-  let diffBusy = false
-  let diffPending = false
+  const diffDirectory = createMemo(() => session() ? directoryPath() : undefined)
+  // A fresh queue on every path change keeps even an A → B → A round trip
+  // independent of outstanding requests for the first visit.
+  let queue = { busy: false, pending: false }
   const refreshDiff = async (turnEnded = false) => {
-    if (dead() || panelDown()) return
-    if (diffBusy) {
-      if (turnEnded) diffPending = true
+    const dir = diffDirectory()
+    if (!dir || dead() || panelDown()) return
+    const current = queue
+    if (current.busy) {
+      if (turnEnded) current.pending = true
       return
     }
-    const dir = directoryPath()
-    if (!dir) {
-      // No repository, or the path read failed (already counted by `run`):
-      // there is nothing to show, so a stale +N −N must not linger on the bar.
-      setDiff(null)
-      return
-    }
-    diffBusy = true
+    current.busy = true
     diffAt = Date.now()
-    // An answer that arrives after this request lost its reason — the directory
-    // changed, or the bar stopped — describes no bar: it shows nothing and, for a
-    // rejection, counts no failure. The next refresh reads the current path again.
-    const stale = () => dead() || panelDown() || directoryPath() !== dir
+    const stale = () => current !== queue || dead() || panelDown() || diffDirectory() !== dir
     try {
       const files = (await props.ctx.client.vcs.status({ location: { directory: dir } }))?.data ?? []
       if (stale()) return
@@ -448,13 +442,24 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
       setDiff(null)
       noteFailure("diff", error)
     } finally {
-      diffBusy = false
-      if (diffPending) {
-        diffPending = false
+      current.busy = false
+      if (current.pending && !stale()) {
+        current.pending = false
         void refreshDiff()
       }
     }
   }
+
+  createEffect(
+    on(diffDirectory, (dir) => {
+      queue = { busy: false, pending: false }
+      setDiff(null)
+      if (dir) void refreshDiff()
+    }, { defer: true }),
+  )
+  onCleanup(() => {
+    queue = { busy: false, pending: false }
+  })
 
   // A short turn can start and finish between two ticks.
   createEffect(
