@@ -16,6 +16,7 @@ All notable changes to this project are documented here. The format follows
   left behind, or that arrives after the panel stopped, is dropped instead of shown or counted.
 - Typing `/pulsebar` now opens speed statistics from the prompt on both the home screen
   and the session screen.
+- Switching sessions clears the previous session's retry indicator.
 - Finishing a turn now keeps its average on screen for 30 seconds and preserves the
   `/pulsebar` history until the session changes. Turns shorter than 250 ms count too.
 

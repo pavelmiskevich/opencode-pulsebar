@@ -229,13 +229,14 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
   })
 
   // Host events carry "idle" | "retry" | "busy"; the retry flag is held here.
-  const [retryAt, setRetryAt] = createSignal(0)
+  const [retrySession, setRetrySession] = createSignal<string>()
+  createEffect(on(sessionID, () => setRetrySession(undefined)))
   const stopStatus = run("status", () =>
     props.ctx.data.on("session.status", (event) => {
       run("status", () => {
         const value = sessionID()
         if (!value || event.data.sessionID !== value) return
-        setRetryAt(event.data.status?.type === "retry" ? Date.now() : 0)
+        setRetrySession(event.data.status?.type === "retry" ? value : undefined)
       })
     }),
   )
@@ -245,7 +246,7 @@ function Status(props: { ctx: Ctx; heart: Heart; onDisabled: () => void }) {
     const value = sessionID()
     if (!value) return undefined
     if (props.ctx.data.session.status(value) !== "running") return "idle"
-    return retryAt() > 0 ? "retry" : "busy"
+    return retrySession() === value ? "retry" : "busy"
   })
 
   const busyActive = createMemo(() => busy() === "busy" || busy() === "retry")
