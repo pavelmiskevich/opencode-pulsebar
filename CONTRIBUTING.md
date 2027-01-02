@@ -44,7 +44,8 @@ Restart the TUI (plugin lists load at startup).
 ## Release checks
 
 Before tagging a release, compare the version in `package.json` with both the top-level version
-and the root package version in `package-lock.json`. Run `npm pack --dry-run --ignore-scripts`
+and the root package version in `package-lock.json`. Point both READMEs at the release tag
+(`blob/v<version>/`) so installed packages keep their matching docs. Run `npm pack --dry-run --ignore-scripts`
 on the release commit. Expect only `src/`, both READMEs, `LICENSE` and `package.json`.
 
 After publishing, open the npm package page and follow the link to the Russian README.

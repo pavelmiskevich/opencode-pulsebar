@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2027-01-02
+
 ### Fixed
 
 - Invalid time, speed and meter readings keep their zero shapes. Missing token counters
@@ -69,7 +71,8 @@ All notable changes to this project are documented here. The format follows
   statistics window and dialog text, for the reasoning-depth labels, for the failure window and
   shutdown limit and for the hot-reload instance registry, and for source encoding.
 
-[Unreleased]: https://github.com/pavelmiskevich/opencode-pulsebar/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/pavelmiskevich/opencode-pulsebar/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/pavelmiskevich/opencode-pulsebar/compare/v0.1.0...v0.2.0
 
 ## [0.1.0] — 2026-12-05
 

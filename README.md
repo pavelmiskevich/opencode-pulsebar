@@ -14,7 +14,7 @@ On a narrow terminal the same session degrades gracefully — the important part
 [GPT-5/codex] ▰▰▰▰▰▰▱▱  62% ⚡ ~ 62 t/s $1.23
 ```
 
-> Read this in Russian: [README.ru.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/README.ru.md)
+> Read this in Russian: [README.ru.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/README.ru.md)
 
 ## Why it is different
 
@@ -84,8 +84,8 @@ Restart the OpenCode TUI. That is it — there is nothing to configure.
 | `⏱ 3m 07s` | Session age |
 | `$1.23` | Session cost (reported, or estimated from token prices) |
 
-Full details: [docs/MANUAL.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/docs/MANUAL.md) ([RU](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/docs/MANUAL.ru.md)) ·
-Changelog: [CHANGELOG.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/CHANGELOG.md)
+Full details: [docs/MANUAL.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/docs/MANUAL.md) ([RU](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/docs/MANUAL.ru.md)) ·
+Changelog: [CHANGELOG.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/CHANGELOG.md)
 
 ## Speed stats on demand
 
@@ -149,7 +149,7 @@ from us is a bar that is always correct for your terminal width and never moves 
 - Planned next: JSON configuration (global + project) with validation and warning toasts, custom
   palettes and segment overrides, running shell counter, multi-slot placement.
 
-Ideas and PRs are welcome — see [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/CONTRIBUTING.md).
+Ideas and PRs are welcome — see [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/CONTRIBUTING.md).
 
 ## Development
 
@@ -160,7 +160,7 @@ npm test            # node --test on the pure modules
 ```
 
 The plugin entry is `src/tui.tsx` (exported as `./tui`); everything worth testing lives in
-`src/lib/`. See [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/CONTRIBUTING.md).
+`src/lib/`. See [CONTRIBUTING.md](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/CONTRIBUTING.md).
 
 ## Troubleshooting
 
@@ -175,4 +175,4 @@ The plugin entry is `src/tui.tsx` (exported as `./tui`); everything worth testin
 
 ## License
 
-[MIT](https://github.com/pavelmiskevich/opencode-pulsebar/blob/main/LICENSE) © Pavel Miskevich
+[MIT](https://github.com/pavelmiskevich/opencode-pulsebar/blob/v0.2.0/LICENSE) © Pavel Miskevich
