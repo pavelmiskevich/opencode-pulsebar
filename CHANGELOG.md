@@ -44,7 +44,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Resilience: every segment computes behind a guard — a throw hides only that segment (the line
-  keeps its shape with fixed fallbacks) and logs its reason once; 3 segment failures within
+  keeps its shape with fixed fallbacks) and logs its reason once until the segment goes more
+  than five minutes without failing. Three segment failures within
   5 minutes stop all timers and release the footer slot. Hot reload retires the previous instance
   (line and timers) synchronously before the new one claims the slot, so a reload cannot duplicate
   the bar.

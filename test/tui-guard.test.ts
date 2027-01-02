@@ -181,6 +181,18 @@ test("shutdown during synchronous slot registration still releases the slot", (t
   assert.equal(bar.errors.length, 4)
 })
 
+for (const intervening of [false, true]) {
+  test(`a segment logs again after five minutes of quiet (other failure: ${intervening})`, (t) => {
+    const bar = mount(t, "cost")
+    bar.fail([])
+    t.mock.timers.tick(300_001)
+    if (intervening) bar.fail(["branch"])
+    bar.fail(["cost"])
+    assert.equal(bar.errors.filter((line) => line.includes("cost unavailable")).length, 2)
+    assert.equal(bar.released(), 0)
+  })
+}
+
 test("a failure older than five minutes does not count toward shutdown", (t) => {
   const bar = mount(t, "cost")
   bar.fail([])
